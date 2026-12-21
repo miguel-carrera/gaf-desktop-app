@@ -1,39 +1,24 @@
-import type { AppMode, RunRecord, TaskSummary } from '@gaf/console-core/ipc';
-import { Check, CircleHelp, TriangleAlert, X } from 'lucide-react';
+import type { AppMode, RunRecord, TaskList, TaskSummary } from '@gaf/console-core/ipc';
+import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
-import { Button } from '@/components/ui/button';
 import {
-  errorText,
-  fullTime,
-  ISSUE_LABELS,
-  LIFECYCLE,
-  RUN_STATUS_LABELS,
-  successRate,
-  timeAgo,
-  valueLabel,
-} from '@/lib/format';
-import { cn } from '@/lib/utils';
+  Empty,
+  IssueList,
+  LifecycleBadge,
+  QueryView,
+  RunStatusLabel,
+  SearchField,
+  SelectField,
+} from '@/components/common';
+import { Button } from '@/components/ui/button';
+import { fullTime, LIFECYCLE, successRate, timeAgo, valueLabel } from '@/lib/format';
 import { useTasks } from '@/queries';
-
-const RUN_STATUS_STYLES = {
-  success: { Icon: Check, color: 'text-success' },
-  failed: { Icon: X, color: 'text-destructive' },
-  unconfirmed: { Icon: CircleHelp, color: 'text-warning' },
-  'possibly-interrupted': { Icon: TriangleAlert, color: 'text-warning' },
-};
-
-const fieldClass =
-  'border-input bg-background focus-visible:ring-ring h-9 rounded-md border px-3 text-sm outline-none focus-visible:ring-2';
 
 function LastRun({ run, now }: { run: RunRecord | undefined; now: number }) {
   if (!run) return <span className="text-muted-foreground">No runs yet</span>;
-  const { Icon, color } = RUN_STATUS_STYLES[run.status];
   return (
     <>
-      <span className={cn('flex items-center gap-1.5', color)}>
-        <Icon aria-hidden className="size-4 shrink-0" />
-        {RUN_STATUS_LABELS[run.status]}
-      </span>
+      <RunStatusLabel status={run.status} />
       <time
         dateTime={run.startedAt}
         title={fullTime(run.startedAt)}
@@ -50,11 +35,13 @@ function TaskRow({
   now,
   showEnvironment,
   explainIssues,
+  onOpen,
 }: {
   task: TaskSummary;
   now: number;
   showEnvironment: boolean;
   explainIssues: boolean;
+  onOpen: () => void;
 }) {
   const details = [
     task.owner,
@@ -64,24 +51,18 @@ function TaskRow({
   return (
     <tr className="border-t align-top">
       <td className="py-3 pr-4">
-        <p className="font-medium">{task.name}</p>
+        <button
+          type="button"
+          onClick={onOpen}
+          className="focus-visible:ring-ring rounded-sm text-left font-medium outline-none hover:underline focus-visible:ring-2"
+        >
+          {task.name}
+        </button>
         <p className="text-muted-foreground text-xs">{details.filter(Boolean).join(' · ')}</p>
-        {task.issues.map((issue, index) => (
-          <div key={index} className="mt-1 text-xs">
-            <p className="text-warning flex items-center gap-1.5">
-              <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
-              {ISSUE_LABELS[issue.code]}
-            </p>
-            {explainIssues && (
-              <p className="text-muted-foreground mt-0.5 break-words">{issue.message}</p>
-            )}
-          </div>
-        ))}
+        <IssueList issues={task.issues} explain={explainIssues} />
       </td>
       <td className="py-3 pr-4">
-        <span className="bg-secondary rounded-md px-2 py-0.5 text-xs whitespace-nowrap">
-          {valueLabel(task.status)}
-        </span>
+        <LifecycleBadge status={task.status} />
       </td>
       <td className="py-3 pr-4">
         <LastRun run={task.lastRun} now={now} />
@@ -91,29 +72,23 @@ function TaskRow({
   );
 }
 
-export function TasksScreen({ workspaceId, mode }: { workspaceId: string; mode: AppMode }) {
-  const query = useTasks(workspaceId);
+function TaskTable({
+  list,
+  now,
+  isDeveloper,
+  onOpenTask,
+}: {
+  list: TaskList;
+  now: number;
+  isDeveloper: boolean;
+  onOpenTask: (taskId: string) => void;
+}) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [onlyIssues, setOnlyIssues] = useState(false);
 
-  if (query.isPending) return <p role="status">Reading tasks…</p>;
-  // Data from before a failed reload would look current, so the error replaces it.
-  if (query.isError) {
-    return (
-      <div role="alert" className="space-y-3 text-sm">
-        <p className="font-medium">The tasks can’t be shown</p>
-        <p className="whitespace-pre-line">{errorText(query.error)}</p>
-        <Button variant="outline" onClick={() => void query.refetch()}>
-          Try again
-        </Button>
-      </div>
-    );
-  }
-
-  const isDeveloper = mode === 'developer';
   // Read-only users only use automations, so they don't see unfinished work.
-  const tasks = query.data.tasks
+  const tasks = list.tasks
     .filter((task) => isDeveloper || task.environment === 'production')
     .sort((a, b) => a.name.localeCompare(b.name));
   const statuses = [...new Set([...LIFECYCLE, ...tasks.map((task) => task.status)])].filter(
@@ -134,27 +109,16 @@ export function TasksScreen({ workspaceId, mode }: { workspaceId: string; mode: 
     <div className="space-y-4">
       <header className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-xl font-semibold">Tasks</h1>
-        <input
-          type="search"
-          aria-label="Search tasks"
-          placeholder="Search tasks"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          className={cn(fieldClass, 'w-52')}
-        />
-        <select
-          aria-label="Status"
+        <SearchField label="Search tasks" value={search} onChange={setSearch} />
+        <SelectField
+          label="Status"
           value={status}
-          onChange={(event) => setStatus(event.target.value)}
-          className={fieldClass}
-        >
-          <option value="">All statuses</option>
-          {statuses.map((value) => (
-            <option key={value} value={value}>
-              {valueLabel(value)}
-            </option>
-          ))}
-        </select>
+          onChange={setStatus}
+          options={[
+            { value: '', label: 'All statuses' },
+            ...statuses.map((value) => ({ value, label: valueLabel(value) })),
+          ]}
+        />
       </header>
 
       {withIssues > 0 && (
@@ -169,11 +133,11 @@ export function TasksScreen({ workspaceId, mode }: { workspaceId: string; mode: 
         </div>
       )}
 
-      {query.data.issues.length > 0 && (
+      {list.issues.length > 0 && (
         <details className="text-warning rounded-md border px-3 py-2 text-sm">
           <summary>Some files in this workspace can’t be read</summary>
           <ul className="text-muted-foreground mt-2 space-y-1 text-xs break-words">
-            {query.data.issues.map((issue, index) => (
+            {list.issues.map((issue, index) => (
               <li key={index}>
                 {issue.message}
                 {issue.file && ` (${issue.file})`}
@@ -198,22 +162,47 @@ export function TasksScreen({ workspaceId, mode }: { workspaceId: string; mode: 
               <TaskRow
                 key={task.id}
                 task={task}
-                now={query.dataUpdatedAt}
+                now={now}
                 showEnvironment={isDeveloper}
                 explainIssues={filterIssues}
+                onOpen={() => onOpenTask(task.id)}
               />
             ))}
           </tbody>
         </table>
       ) : (
-        <p className="text-muted-foreground py-8 text-center text-sm">
+        <Empty>
           {tasks.length > 0
             ? 'No tasks match your filters.'
             : isDeveloper
               ? 'This workspace has no tasks.'
               : 'This workspace has no tasks in production.'}
-        </p>
+        </Empty>
       )}
     </div>
+  );
+}
+
+export function TasksScreen({
+  workspaceId,
+  mode,
+  onOpenTask,
+}: {
+  workspaceId: string;
+  mode: AppMode;
+  onOpenTask: (taskId: string) => void;
+}) {
+  const query = useTasks(workspaceId);
+  return (
+    <QueryView query={query} loading="Reading tasks…" failed="The tasks can’t be shown">
+      {(list) => (
+        <TaskTable
+          list={list}
+          now={query.dataUpdatedAt}
+          isDeveloper={mode === 'developer'}
+          onOpenTask={onOpenTask}
+        />
+      )}
+    </QueryView>
   );
 }

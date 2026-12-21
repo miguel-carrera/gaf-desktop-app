@@ -72,3 +72,40 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Task documents. Their headings are smaller than the app's own page titles. */
+@layer components {
+  .markdown {
+    @apply space-y-3 text-sm leading-relaxed break-words;
+    :is(h1, h2, h3, h4) {
+      @apply pt-3 text-base font-semibold;
+    }
+    :is(ul, ol) {
+      @apply space-y-1 pl-6;
+    }
+    ul {
+      @apply list-disc;
+    }
+    ol {
+      @apply list-decimal;
+    }
+    code {
+      @apply bg-muted rounded px-1 py-0.5 text-xs;
+    }
+    pre {
+      @apply bg-muted overflow-x-auto rounded-md p-3;
+    }
+    pre code {
+      @apply p-0;
+    }
+    table {
+      @apply w-full text-left;
+    }
+    :is(th, td) {
+      @apply border px-3 py-1.5;
+    }
+    blockquote {
+      @apply text-muted-foreground border-l-2 pl-3;
+    }
+  }
+}

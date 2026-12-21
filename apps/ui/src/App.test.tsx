@@ -1,4 +1,11 @@
-import type { ChangeKind, TaskSummary, WorkspaceState } from '@gaf/console-core/ipc';
+import type {
+  ChangeKind,
+  Registry,
+  RunRecord,
+  TaskDetail,
+  TaskSummary,
+  WorkspaceState,
+} from '@gaf/console-core/ipc';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -49,6 +56,52 @@ const tasks = [
   task('New Report', { status: 'DRAFT', environment: 'test' }),
 ];
 
+function run(id: string, values: Partial<RunRecord> = {}): RunRecord {
+  return {
+    id,
+    taskId: 'Sales Summary',
+    taskName: 'Sales Summary',
+    agentId: 'agent',
+    environment: 'production',
+    status: 'success',
+    startedAt: new Date().toISOString(),
+    durationMs: 14_000,
+    file: `/logs/${id}.json`,
+    ...values,
+  };
+}
+
+const runs = [
+  run('a'),
+  run('b', { taskId: 'New Report', taskName: 'New Report', environment: 'test' }),
+  run('c', { startedAt: '2020-03-04T12:00:00Z', status: 'failed', errorMessage: 'Bad price' }),
+];
+
+const detail = (id: string): TaskDetail => ({
+  ...(tasks.find((candidate) => candidate.id === id) ?? task(id)),
+  businessGoal: 'Save time.',
+  registeredAt: '2026-10-20',
+  folder: `/shop/library/${id}`,
+  files: ['run.js'],
+  automationDoc:
+    '---\nSTATUS: Active\n---\n# Guide title\n[Site](https://example.com)\n\n<script>x</script>',
+  manifestText: 'task_id: x',
+});
+
+const registry: Registry = {
+  storageNodes: [{ id: 'files', properties: { alias: 'Work folder', purpose: 'Keeps files.' } }],
+  entities: [
+    {
+      id: 'sales',
+      kind: 'object_prefix',
+      properties: { title: 'Sales files', storage_id: 'files', fields: [{ name: 'price' }] },
+    },
+    { id: 'orders', kind: 'table', properties: {} },
+  ],
+  allowedValues: [{ title: 'Status', values: [{ value: 'LOW', meaning: 'Minor.' }] }],
+  issues: [],
+};
+
 let notify: (kinds: ChangeKind[]) => void;
 
 function renderApp(api: Partial<Window['gaf']> = {}) {
@@ -63,6 +116,15 @@ function renderApp(api: Partial<Window['gaf']> = {}) {
     getConfig: () => Promise.resolve({ mode: 'readonly', file: '/config.json' }),
     getWorkspaces: () => Promise.resolve(open),
     listTasks: () => Promise.resolve({ tasks, issues: [] }),
+    getTask: (id) => Promise.resolve(detail(id)),
+    listRuns: ({ taskId, environment } = {}) =>
+      Promise.resolve(
+        runs.filter(
+          (run) =>
+            (!taskId || run.taskId === taskId) && (!environment || run.environment === environment),
+        ),
+      ),
+    getRegistry: () => Promise.resolve(registry),
     onWorkspaceChanged: (callback) => {
       notify = callback;
       return () => undefined;
@@ -84,7 +146,7 @@ const developer: Partial<Window['gaf']> = {
 /** Names in the first column, in order. */
 const shownTasks = async () => {
   const [, ...rows] = within(await screen.findByRole('table')).getAllByRole('row');
-  return rows.map((row) => row.querySelector('p')?.textContent);
+  return rows.map((row) => row.querySelector('button')?.textContent);
 };
 
 afterEach(cleanup);
@@ -240,4 +302,126 @@ it('recovers when the app doesn’t respond', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain('no reply');
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(await shownTasks()).toHaveLength(2);
+});
+
+const press = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
+// Radix tabs react to the mouse button going down.
+const openTab = async (name: string | RegExp) =>
+  fireEvent.mouseDown(await screen.findByRole('tab', { name }));
+
+it('opens a task and returns to the same filtered list', async () => {
+  renderApp();
+  fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'stock' } });
+  await press('Stock Alert');
+  expect(await screen.findByText('Save time.')).toBeDefined();
+  expect(screen.getByText('2026-10-20')).toBeDefined();
+  expect(screen.getByRole('region', { name: 'Problems' }).textContent).toContain('Uses utils/csv.');
+  expect(screen.queryByRole('heading', { name: 'Tasks' })).toBeNull();
+
+  await openTab('Run history');
+  expect(await screen.findByText('This task hasn’t run yet.')).toBeDefined();
+
+  await press('Back');
+  expect(await shownTasks()).toEqual(['Stock Alert']);
+});
+
+it('shows task documents without running or opening their content', async () => {
+  renderApp();
+  await press('Sales Summary');
+  await openTab('Documentation');
+  expect(await screen.findByRole('heading', { name: 'Guide title' })).toBeDefined();
+  expect(screen.queryByText(/STATUS: Active/)).toBeNull();
+  expect(screen.getByTitle('https://example.com').textContent).toBe('Site');
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(document.querySelector('.markdown script')).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Definition' })).toBeNull();
+  await openTab('Manifest');
+  expect(await screen.findByText('task_id: x')).toBeDefined();
+});
+
+it('lists runs by day, and opens a task from a run', async () => {
+  renderApp();
+  await press('Runs');
+  const old = await screen.findByRole('region', { name: 'March 4, 2020' });
+  expect(old.textContent).toContain('Bad price');
+  expect(screen.getByRole('region', { name: 'Today' }).textContent).toContain('14 seconds');
+  // Read-only users see only production runs.
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  expect(screen.queryByRole('combobox', { name: 'Environment' })).toBeNull();
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Result' }), {
+    target: { value: 'failed' },
+  });
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  fireEvent.click(screen.getByText('Bad price', { selector: 'summary *' }));
+  await press('Open task');
+  expect(await screen.findByRole('heading', { name: /Sales Summary/ })).toBeDefined();
+  await press('Back');
+  expect(await screen.findByRole('heading', { name: 'Runs' })).toBeDefined();
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+});
+
+it('lets developers filter runs by task and environment', async () => {
+  renderApp(developer);
+  await press('Runs');
+  await screen.findByRole('region', { name: 'Today' });
+  expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  const filter = (name: string, value: string) =>
+    fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });
+  filter('Environment', 'test');
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  filter('Task', 'Sales Summary');
+  expect(screen.getByText('No runs match your filters.')).toBeDefined();
+});
+
+it('shows a long history in parts', async () => {
+  renderApp({
+    listRuns: () => Promise.resolve(Array.from({ length: 150 }, (_, index) => run(`${index}`))),
+  });
+  await press('Runs');
+  await screen.findByRole('region', { name: 'Today' });
+  expect(screen.getAllByRole('listitem')).toHaveLength(100);
+  await press('Show older runs');
+  expect(screen.getAllByRole('listitem')).toHaveLength(150);
+  expect(screen.queryByRole('button', { name: 'Show older runs' })).toBeNull();
+});
+
+it('hides Lifecycle and Registry in read-only mode', async () => {
+  renderApp();
+  const menu = await screen.findByRole('navigation');
+  expect(
+    within(menu)
+      .getAllByRole('button')
+      .map((item) => item.textContent),
+  ).toEqual(['Tasks', 'Runs']);
+});
+
+it('groups tasks by status, including an unknown one', async () => {
+  renderApp({
+    ...developer,
+    listTasks: () =>
+      Promise.resolve({ tasks: [...tasks, task('Odd', { status: 'PAUSED' })], issues: [] }),
+  });
+  await press('Lifecycle');
+  const active = await screen.findByRole('region', { name: 'Active' });
+  expect(within(active).getAllByRole('button')).toHaveLength(2);
+  expect(active.textContent).toContain('Uses an unpublished library');
+  expect(screen.getByRole('region', { name: 'Paused' }).textContent).toContain('Odd');
+  const draft = screen.getByRole('region', { name: 'Draft' });
+  fireEvent.click(within(draft).getByRole('button'));
+  expect(await screen.findByText('/shop/library/New Report')).toBeDefined();
+});
+
+it('shows and searches the registry', async () => {
+  renderApp(developer);
+  await press('Registry');
+  const sales = (await screen.findByText('Sales files', { selector: 'summary *' })).closest('li');
+  expect(sales?.textContent).toContain('Work folder');
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'PRICE' } });
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  await openTab(/Allowed values/);
+  expect(await screen.findByText('Nothing matches your search.')).toBeDefined();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+  expect(screen.getByText('Minor.')).toBeDefined();
 });

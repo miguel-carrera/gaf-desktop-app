@@ -1,9 +1,16 @@
 import type { AppMode, Workspace } from '@gaf/console-core/ipc';
-import { FolderOpen, List, Lock, Wrench } from 'lucide-react';
+import { Clock, Columns3, Database, FolderOpen, List, Lock, Wrench } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
-export type View = 'tasks' | 'workspaces';
+export type View = 'tasks' | 'runs' | 'lifecycle' | 'registry' | 'workspaces';
+
+const NAVIGATION = [
+  { view: 'tasks', label: 'Tasks', Icon: List },
+  { view: 'runs', label: 'Runs', Icon: Clock },
+  { view: 'lifecycle', label: 'Lifecycle', Icon: Columns3, developerOnly: true },
+  { view: 'registry', label: 'Registry', Icon: Database, developerOnly: true },
+] as const;
 
 function NavButton({
   active,
@@ -47,10 +54,14 @@ export function Sidebar({
         <span className="truncate">{workspace.name}</span>
       </NavButton>
       <nav aria-label="Main" className="space-y-1">
-        <NavButton active={view === 'tasks'} onClick={() => onNavigate('tasks')}>
-          <List aria-hidden />
-          Tasks
-        </NavButton>
+        {NAVIGATION.filter((item) => mode === 'developer' || !('developerOnly' in item)).map(
+          ({ view: target, label, Icon }) => (
+            <NavButton key={target} active={view === target} onClick={() => onNavigate(target)}>
+              <Icon aria-hidden />
+              {label}
+            </NavButton>
+          ),
+        )}
       </nav>
       <p className="text-muted-foreground mt-auto flex items-center gap-2 px-2 text-xs">
         {mode === 'developer' ? (

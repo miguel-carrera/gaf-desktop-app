@@ -1,4 +1,4 @@
-import type { WorkspaceState } from '@gaf/console-core/ipc';
+import type { RunFilter, WorkspaceState } from '@gaf/console-core/ipc';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
@@ -21,6 +21,23 @@ export const useTasks = (workspaceId: string) =>
     // An unfinished run becomes "possibly interrupted" as time passes, without a file change.
     refetchInterval: REFRESH_MS,
   });
+
+export const useTask = (workspaceId: string, taskId: string) =>
+  useQuery({
+    queryKey: ['tasks', workspaceId, taskId],
+    queryFn: () => window.gaf.getTask(taskId),
+  });
+
+/** Runs of one task, or of every task. */
+export const useRuns = (workspaceId: string, filter: RunFilter = {}) =>
+  useQuery({
+    queryKey: ['runs', workspaceId, filter],
+    queryFn: () => window.gaf.listRuns(filter),
+    refetchInterval: REFRESH_MS,
+  });
+
+export const useRegistry = (workspaceId: string) =>
+  useQuery({ queryKey: ['registry', workspaceId], queryFn: () => window.gaf.getRegistry() });
 
 /** Adds, opens, or removes a workspace, then shows the new state. */
 export function useWorkspaceAction<T>(action: (input: T) => Promise<WorkspaceState>) {
