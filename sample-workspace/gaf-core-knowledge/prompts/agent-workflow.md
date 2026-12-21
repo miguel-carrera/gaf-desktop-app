@@ -109,13 +109,13 @@ Select the template that matches the current phase and fill it according to its 
 
 ## Deployment
 
-After Phase 3 validation, deploy **only** via script from the core-knowledge root:
+After Phase 3 validation, set the status to `VALIDATED` with `register-task.js`, then deploy **only** via script from the core-knowledge root:
 
 ```bash
 node scripts/deploy-task.js <task_id>
 ```
 
-See `docs/operational-workflows.md` §4. Do not manually copy `Test/` → `Production/`, edit production STATUS, or patch `task-catalog.yaml`. Use `register-task.js` for catalog metadata when the task is not yet registered.
+See `docs/operational-workflows.md` §4. Do not manually copy `Test/` → `Production/`, edit production STATUS, or patch `task-catalog.yaml`. A task that is not registered, or not `VALIDATED`, cannot be deployed.
 
 ---
 

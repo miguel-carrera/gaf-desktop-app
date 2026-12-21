@@ -1,3 +1,5 @@
+import type { AppMode, IpcChannel } from '@gaf/console-core/ipc';
+
 /** The packaged UI is served from this origin instead of file://, which has broader privileges. */
 export const APP_SCHEME = 'app';
 export const APP_URL = `${APP_SCHEME}://console/index.html`;
@@ -39,4 +41,9 @@ export function isSameOrigin(url: string, trustedUrl: string): boolean {
   const actual = new URL(url);
   const trusted = new URL(trustedUrl);
   return actual.protocol === trusted.protocol && actual.host === trusted.host;
+}
+
+/** Channels that change the workspace only work in developer mode, whatever the UI shows. */
+export function isChannelAllowed(channel: IpcChannel, mode: AppMode): boolean {
+  return mode === 'developer' || !channel.startsWith('actions:');
 }

@@ -16,7 +16,7 @@ This repository contains seven core components that form the Control Plane:
 - **Storage Map** (`storage-registry/storage-map.yaml`) — Master directory mapping every data entity to its physical location and connection metadata
 - **Data Dictionary** (`storage-registry/data-dictionary.yaml`, rendered to `data-dictionary.md`) — Semantic layer defining what every data field means. **Governed:** change via `scripts/register-entity.js` only (see `docs/brain-write-policy.md`).
 - **Schema Registry** (`schemas/`) — Technical blueprints (SQL, JSON) for data validation
-- **Task Registry** (`task-registry/task-catalog.yaml`) — Central catalog of all identified tasks; tracks STATUS (DRAFT, APPROVED, IN_DEVELOPMENT, ACTIVE, DEPRECATED)
+- **Task Registry** (`task-registry/task-catalog.yaml`) — Central catalog of all identified tasks; tracks STATUS (DRAFT, APPROVED, IN_DEVELOPMENT, VALIDATED, ACTIVE, DEPRECATED)
 - **Environment Reference** (`storage-registry/env-reference-*.md`) — Credential mapping guide for Test and Production environments
 - **System Instructions** (`prompts/agent-workflow.md`) — Foundational operating procedures and behavioral constraints
 

@@ -1,5 +1,5 @@
 import type { GafApi } from '@gaf/console-core/ipc';
-import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
@@ -264,4 +264,95 @@ test('runs and stops tasks, in the background too', async () => {
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(page.getByText('You stopped this run before it finished.')).toBeVisible();
   await expect.poll(notifications).toHaveLength(1);
+});
+
+test('changes tasks with the framework scripts, only in developer mode', async () => {
+  const root = path.join(userData, 'sample');
+  const brainPath = path.join(root, 'gaf-core-knowledge');
+  const repository = path.resolve(import.meta.dirname, '../../..');
+  await cp(path.join(repository, 'sample-workspace'), root, { recursive: true });
+  await cp(
+    path.join(repository, 'packages/core/node_modules/yaml'),
+    path.join(brainPath, 'scripts/node_modules/yaml'),
+    { recursive: true, dereference: true },
+  );
+  const catalog = () => readFile(path.join(brainPath, 'task-registry/task-catalog.yaml'), 'utf8');
+  const original = await catalog();
+
+  // Read-only mode refuses every change, even if the page asks for it.
+  let page = await app.firstWindow();
+  await page.waitForLoadState();
+  const refusals = await page.evaluate(
+    async (workspace) => {
+      const { gaf } = window as unknown as { gaf: GafApi };
+      await gaf.addWorkspace(workspace);
+      const calls = [
+        gaf.listActions(),
+        gaf.registerTask({} as Parameters<GafApi['registerTask']>[0]),
+        gaf.advanceTask('customer-feedback-digest', 'APPROVED'),
+        gaf.publishLibrary('utils', 'csv-summary', 'patch'),
+      ];
+      const results = await Promise.allSettled<unknown>(calls);
+      return results.map((result) => (result.status === 'rejected' ? String(result.reason) : ''));
+    },
+    { name: 'Sample', brainPath, libraryPath: path.join(root, 'gaf-automations-library') },
+  );
+  expect(refusals).toHaveLength(4);
+  for (const refusal of refusals) expect(refusal).toContain('only available in developer mode');
+  expect(await catalog()).toBe(original);
+
+  await app.close();
+  await writeFile(path.join(userData, 'config.json'), JSON.stringify({ mode: 'developer' }));
+  await launch();
+  await app.evaluate(({ dialog }) => {
+    const details: string[] = [];
+    Object.assign(globalThis, { details, answer: 1 });
+    dialog.showMessageBox = ((options: Electron.MessageBoxOptions) => {
+      details.push(options.detail ?? '');
+      const response = (globalThis as unknown as { answer: number }).answer;
+      return Promise.resolve({ response, checkboxChecked: false });
+    }) as typeof dialog.showMessageBox;
+  });
+  const details = () =>
+    app.evaluate(() => (globalThis as unknown as { details: string[] }).details);
+
+  page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Customer Feedback Digest' }).click();
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(details).toHaveLength(1);
+  expect((await details())[0]).toContain('node scripts/register-task.js payload.json');
+  expect((await details())[0]).toContain('"status": "APPROVED"');
+  expect(await catalog()).toBe(original);
+
+  await app.evaluate(() => void Object.assign(globalThis, { answer: 0 }));
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await expect(page.getByText('Done: Approve Customer Feedback Digest')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start development' })).toBeEnabled();
+  await expect(page.getByRole('region', { name: 'Problems' })).toBeHidden();
+
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await page.getByRole('button', { name: 'Weekly Returns Report' }).click();
+  await page.getByRole('button', { name: 'Deploy' }).click();
+  await expect(page.getByRole('button', { name: 'Deprecate' })).toBeEnabled();
+  await access(path.join(root, 'gaf-automations-library/Production/weekly-returns-report/run.js'));
+
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await page.getByRole('button', { name: 'Register a task' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Stock Count');
+  await page.getByRole('button', { name: 'Register', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('The owner is missing.');
+  await page.getByLabel('Task ID').fill('stock-count');
+  await page.getByLabel('Owner').fill('Warehouse');
+  await page.getByLabel('Goal').fill('Count items');
+  await page.getByLabel('Success measure').fill('No differences');
+  await page.getByRole('button', { name: 'Register', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Stock Count' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await page.getByRole('button', { name: 'Low Stock Alert' }).click();
+  await page.getByRole('button', { name: 'Publish' }).click();
+  await expect(page.getByText('Published: 1.0.0')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Changes' }).click();
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(4);
 });

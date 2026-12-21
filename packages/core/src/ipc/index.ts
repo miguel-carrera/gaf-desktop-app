@@ -4,14 +4,18 @@
  */
 
 import type {
+  ActionRecord,
   ChangeKind,
   Environment,
   Registry,
   RunFilter,
   RunOutput,
   RunRecord,
+  SharedLibrary,
   TaskDetail,
   TaskList,
+  TaskRegistration,
+  VersionBump,
   Workspace,
 } from '../adapter/types';
 
@@ -77,6 +81,16 @@ export interface IpcContract {
   'runs:stop': { args: [runId: string]; result: boolean };
   'runs:output': { args: [runId: string]; result: RunOutput };
   'registry:get': { args: []; result: Registry };
+  'libraries:list': { args: []; result: SharedLibrary[] };
+  // The main process refuses every "actions:" channel unless the app is in developer mode.
+  // An action returns null if the user cancels it.
+  'actions:list': { args: []; result: ActionRecord[] };
+  'actions:register': { args: [task: TaskRegistration]; result: ActionRecord | null };
+  'actions:advance': { args: [taskId: string, status: string]; result: ActionRecord | null };
+  'actions:publish': {
+    args: [category: string, name: string, bump: VersionBump];
+    result: ActionRecord | null;
+  };
   'node:get': { args: []; result: NodeInfo };
   'node:choose': { args: []; result: NodeInfo };
 }
@@ -124,6 +138,17 @@ export interface GafApi {
   onRunOutput(callback: (runId: string) => void): () => void;
   onOpenRun(callback: (link: RunLink) => void): () => void;
   getRegistry(): Promise<Registry>;
+  listLibraries(): Promise<SharedLibrary[]>;
+
+  // Developer mode only. Each action asks the user to confirm the exact command, and returns
+  // null if they cancel.
+  /** Actions that the app ran in the active workspace, newest first. */
+  listActions(): Promise<ActionRecord[]>;
+  registerTask(task: TaskRegistration): Promise<ActionRecord | null>;
+  /** Moves a task to its next status. `status` must be the one in the task's `nextStep`. */
+  advanceTask(taskId: string, status: string): Promise<ActionRecord | null>;
+  publishLibrary(category: string, name: string, bump: VersionBump): Promise<ActionRecord | null>;
+
   /** Calls back after the active workspace's files change. Returns a function that stops this. */
   onWorkspaceChanged(callback: (kinds: ChangeKind[]) => void): () => void;
 

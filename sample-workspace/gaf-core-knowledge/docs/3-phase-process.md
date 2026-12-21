@@ -185,6 +185,13 @@ An automation is only **"Deployment Ready"** once:
 - Success criteria are met
 - Failure protocols are tested and documented
 
+After sign-off, set the status to **VALIDATED** with `register-task.js`. `deploy-task.js` refuses a task with any other status:
+
+```bash
+# task-payload-validated.json: { "task_id": "my-task", "status": "VALIDATED" }
+node scripts/register-task.js task-payload-validated.json
+```
+
 ### Phase 3 Checklist
 
 - [ ] Validation checklist completed (`templates/validation-checklist-template.md`)
@@ -195,7 +202,7 @@ An automation is only **"Deployment Ready"** once:
 - [ ] Success criteria met
 - [ ] Failure protocols tested
 - [ ] Performance benchmarks acceptable
-- [ ] Ready for deployment
+- [ ] Status set to `VALIDATED` (ready for deployment)
 
 **Only after Phase 3 is complete can the automation be deployed to production.**
 
@@ -207,16 +214,12 @@ Deployment occurs after Phase 3 validation passes. **Use the deploy script only*
 
 ### Deployment Steps (from core-knowledge root)
 
-1. **Prerequisites:** Published shared libraries (`publish-library.js` if needed); task validated in `Test/{task_id}/`
+1. **Prerequisites:** Published shared libraries (`publish-library.js` if needed); task validated in `Test/{task_id}/` and registered in the catalog with status `VALIDATED`
 2. **Deploy:**
    ```bash
    node scripts/deploy-task.js <task_id>
    ```
    This copies `Test/` → `Production/`, sets production `STATUS: ACTIVE`, and updates `task-catalog.yaml`.
-3. **Catalog metadata:** If the task is new to the catalog, register full metadata first or after deploy:
-   ```bash
-   node scripts/register-task.js <task-payload.json>
-   ```
 
 ### Post-Deployment
 
@@ -246,11 +249,11 @@ Phase 3: Validation & Testing
 ├── Run validation checklist
 ├── Verify compliance
 ├── Test success criteria
-└── Sign off
+└── Sign off (status VALIDATED)
     ↓
 Deployment (Script)
 └── node scripts/deploy-task.js <task_id>
-    (+ register-task.js for catalog metadata if needed)
+    (status ACTIVE)
 ```
 
 ---

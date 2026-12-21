@@ -52,7 +52,6 @@ npm install --prefix /tmp/gaf-sample/gaf-core-knowledge/scripts
 
 ## Differences from the framework
 
-- `VALIDATED` was added to the catalog by hand. The framework doesn't accept it yet, so `allowed-values.md` and `register-task.js` don't include it.
 - The log-writer has a `config.json`, and its header comment uses the GAF name.
 - The library's `.gitignore` is left out, because it would exclude the sample logs and input files.
-- Copied from `gaf-core-knowledge` 587ad38 and `gaf-automations-library` 0a7b40f.
+- Copied from `gaf-core-knowledge` 223bb2c and `gaf-automations-library` 0a7b40f.

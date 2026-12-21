@@ -15,6 +15,7 @@ Use one of these in the STATUS field of task-definition.md and task-catalog.yaml
 | `DRAFT` | Requirements captured; not yet approved or implemented. |
 | `APPROVED` | Requirements approved; ready for implementation. |
 | `IN_DEVELOPMENT` | Implementation in progress (Phase 2). |
+| `VALIDATED` | Phase 3 validation passed; ready to deploy. Required by deploy-task.js. |
 | `ACTIVE` | Deployed to production; live and in use. |
 | `DEPRECATED` | Retired or superseded; used when removing a task from active use. |
 

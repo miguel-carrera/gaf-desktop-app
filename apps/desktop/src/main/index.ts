@@ -1,7 +1,8 @@
 import path from 'node:path';
-import { loadConfig, RunManager, SettingsStore } from '@gaf/console-core';
+import { ActionLog, loadConfig, RunManager, SettingsStore } from '@gaf/console-core';
 import type { ChangeKind, IpcEvents, RunLink } from '@gaf/console-core/ipc';
 import { app, BrowserWindow, session } from 'electron';
+import { ActionService } from './action-service';
 import { registerAppScheme, serveApp } from './app-protocol';
 import { BackgroundMode } from './background';
 import { registerIpcHandlers } from './ipc';
@@ -102,11 +103,15 @@ void app.whenReady().then(async () => {
   });
   const workspaces = new WorkspaceService(settings, manager, notifyWorkspaceChanged);
   const runs = new RunService(manager, workspaces, config.mode, openRun);
+  const actionLog = new ActionLog(path.join(userData, 'actions.jsonl'));
+  const actions = new ActionService(actionLog, workspaces, manager, () =>
+    notifyWorkspaceChanged(['tasks']),
+  );
   const background = new BackgroundMode(manager, () => showWindow());
 
   hardenSession();
   serveApp(path.join(import.meta.dirname, '../renderer'));
-  registerIpcHandlers(rendererUrl, config, workspaces, runs);
+  registerIpcHandlers(rendererUrl, config, workspaces, runs, actions);
   createWindow();
 
   app.on('activate', () => showWindow());

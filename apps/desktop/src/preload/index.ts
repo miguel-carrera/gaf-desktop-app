@@ -34,6 +34,11 @@ const api: GafApi = {
   onRunOutput: (callback) => subscribe('run:output', callback),
   onOpenRun: (callback) => subscribe('run:open', callback),
   getRegistry: () => invoke('registry:get'),
+  listLibraries: () => invoke('libraries:list'),
+  listActions: () => invoke('actions:list'),
+  registerTask: (task) => invoke('actions:register', task),
+  advanceTask: (taskId, status) => invoke('actions:advance', taskId, status),
+  publishLibrary: (category, name, bump) => invoke('actions:publish', category, name, bump),
   onWorkspaceChanged: (callback) => subscribe('workspace:changed', callback),
 
   getNode: () => invoke('node:get'),

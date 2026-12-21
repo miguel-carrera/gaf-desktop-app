@@ -1,10 +1,12 @@
-import type { AppMode, RunLink } from '@gaf/console-core/ipc';
+import type { AppMode, RunLink, TaskSummary } from '@gaf/console-core/ipc';
 import { Activity, useEffect, useState, type ReactNode } from 'react';
 import { Sidebar, type View } from '@/components/sidebar';
 import { Button } from '@/components/ui/button';
 import { errorText } from '@/lib/format';
 import { useConfig, useWorkspaceChanges, useWorkspaces } from '@/queries';
+import { ActionsScreen } from '@/screens/actions';
 import { LifecycleScreen } from '@/screens/lifecycle';
+import { RegisterTaskScreen } from '@/screens/register-task';
 import { RegistryScreen } from '@/screens/registry';
 import { RunsScreen } from '@/screens/runs';
 import { TaskDetailScreen } from '@/screens/task-detail';
@@ -13,6 +15,11 @@ import { WorkspacesScreen } from '@/screens/workspaces';
 
 /** The task on screen, and the run to show first if the user came from one. */
 type OpenTask = Pick<RunLink, 'taskId'> & Partial<RunLink>;
+
+/** Set while the register form is open, with the task to register if it already has a folder. */
+interface Registering {
+  task?: TaskSummary;
+}
 
 /** Reads the run that a notification opened this window for. */
 function initialTask(): OpenTask | undefined {
@@ -36,22 +43,26 @@ function WorkspaceScreens({
   mode,
   view,
   task,
+  registering,
   onOpenTask,
   onCloseTask,
+  onRegister,
 }: {
   workspaceId: string;
   mode: AppMode;
   view: View;
   task: OpenTask | undefined;
+  registering: Registering | undefined;
   onOpenTask: (taskId: string, runId?: string) => void;
   onCloseTask: () => void;
+  onRegister: (registering: Registering | undefined) => void;
 }) {
   const shared = { workspaceId, mode, onOpenTask };
-  const isVisible = (target: View) => view === target && !task;
+  const isVisible = (target: View) => view === target && !task && !registering;
   return (
     <>
       <Screen visible={isVisible('tasks')}>
-        <TasksScreen {...shared} />
+        <TasksScreen {...shared} onRegister={() => onRegister({})} />
       </Screen>
       <Screen visible={isVisible('runs')}>
         <RunsScreen {...shared} />
@@ -64,16 +75,29 @@ function WorkspaceScreens({
           <Screen visible={isVisible('registry')}>
             <RegistryScreen workspaceId={workspaceId} />
           </Screen>
+          <Screen visible={isVisible('actions')}>
+            <ActionsScreen workspaceId={workspaceId} />
+          </Screen>
         </>
       )}
+      {registering && (
+        <Screen visible>
+          <RegisterTaskScreen
+            task={registering.task}
+            onBack={() => onRegister(undefined)}
+            onRegistered={onOpenTask}
+          />
+        </Screen>
+      )}
       {task && (
-        <Screen key={`${task.taskId}/${task.runId}`} visible>
+        <Screen key={`${task.taskId}/${task.runId}`} visible={!registering}>
           <TaskDetailScreen
             workspaceId={workspaceId}
             taskId={task.taskId}
             runId={task.runId}
             mode={mode}
             onBack={onCloseTask}
+            onRegister={(target) => onRegister({ task: target })}
           />
         </Screen>
       )}
@@ -88,10 +112,23 @@ export function App() {
   // A task opens on top of the current screen, so Back returns to where the user was.
   const [task, setTask] = useState(initialTask);
   useWorkspaceChanges();
-  useEffect(() => window.gaf.onOpenRun(setTask), []);
+  const [registering, setRegistering] = useState<Registering>();
+  const openTask = (link: OpenTask) => {
+    setRegistering(undefined);
+    setTask(link);
+  };
+  useEffect(
+    () =>
+      window.gaf.onOpenRun((link) => {
+        setRegistering(undefined);
+        setTask(link);
+      }),
+    [],
+  );
 
   const navigate = (target: View) => {
     setView(target);
+    setRegistering(undefined);
     setTask(undefined);
   };
 
@@ -143,11 +180,13 @@ export function App() {
               mode={mode}
               view={view}
               task={task}
-              onOpenTask={(taskId, runId) => setTask({ taskId, ...(runId && { runId }) })}
+              registering={registering}
+              onRegister={setRegistering}
+              onOpenTask={(taskId, runId) => openTask({ taskId, ...(runId && { runId }) })}
               onCloseTask={() => setTask(undefined)}
             />
           )}
-          {(!active || (view === 'workspaces' && !task)) && (
+          {(!active || (view === 'workspaces' && !task && !registering)) && (
             <Screen visible>
               <WorkspacesScreen
                 state={workspaces.data}

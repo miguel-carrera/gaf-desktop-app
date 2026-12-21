@@ -82,6 +82,7 @@ The Gitarius Automation Framework operates through five distinct operational wor
      # task-payload-approved.json: { "task_id": "my-task", "status": "APPROVED" }
      node scripts/register-task.js task-payload-approved.json
      ```
+     Changing the status also updates `STATUS` in the task's `task-definition.md`, if the task folder exists.
 
 3. **Verify prerequisites (Storage Registry & schemas):**
    - Ensure storage nodes exist in `storage-registry/storage-map.yaml` (read-only check, or add via script):
@@ -150,6 +151,7 @@ Follow the **3-Phase Process** (see [3-phase-process.md](./3-phase-process.md) f
    - Scope limited to declared entities
 3. Test success criteria and failure protocols
 4. Sign off validation checklist
+5. Set the status to **VALIDATED** with `register-task.js` (`{ "task_id": "my-task", "status": "VALIDATED" }`)
 
 ### Critical Constraints
 
@@ -161,7 +163,7 @@ Follow the **3-Phase Process** (see [3-phase-process.md](./3-phase-process.md) f
 
 ### Result
 
-The task status is **IN\_DEVELOPMENT** during the build. A completed automation script or agent, validated and ready for deployment.
+The task status is **IN\_DEVELOPMENT** during the build, and **VALIDATED** once Phase 3 passes. A completed automation script or agent, validated and ready for deployment.
 
 ### Reference
 
@@ -201,6 +203,7 @@ The task status is **IN\_DEVELOPMENT** during the build. A completed automation 
    - Run validation checklist again
    - Verify all changes comply with framework rules
    - Test updated success criteria and failure protocols
+   - Set the status to **VALIDATED** again; deploying requires it, also for a task that is already in production
 
 5. **Version management:**
    - Update VERSION in `task-definition.md`
@@ -240,7 +243,7 @@ An improved automation that remains synchronized with business needs and framewo
   ```bash
   node scripts/publish-library.js <category> <library_name> [major|minor|patch]
   ```
-- ✅ Task is registered in the catalog (or will be updated by deploy); use `register-task.js` first if the task is not yet in `task-catalog.yaml`
+- ✅ Task is registered in `task-catalog.yaml` with status **VALIDATED**; use `register-task.js` to register it or set the status
 
 ### Step-by-Step Process
 
@@ -256,19 +259,14 @@ An improved automation that remains synchronized with business needs and framewo
    ```
 
    The script:
+   - Stops if the task's catalog status is not `VALIDATED`
    - Copies `Test/{task_id}/` → `Production/{task_id}/` (automations library root)
    - Sets `STATUS: ACTIVE` in `Production/{task_id}/task-definition.md`
    - Updates `task-registry/task-catalog.yaml` (`status: ACTIVE`, `environment: production`, `last_updated`)
 
    If shared libraries are still dev folders (no `_v*.*.*` suffix), deploy aborts with a list — publish them, update the manifest to reference versioned folders, then re-run deploy.
 
-2. **If the task is new to the catalog**, register (or refresh metadata) before or after deploy with a full or partial payload:
-   ```bash
-   node scripts/register-task.js <task-payload.json>
-   ```
-   `deploy-task.js` updates catalog status for an existing `task_id`; use `register-task.js` for initial catalog fields (`name`, `storage_dependencies`, etc.).
-
-3. **Verify deployment:**
+2. **Verify deployment:**
    - Confirm `Production/{task_id}/` exists in the automations library
    - Verify `Production/{task_id}/task-definition.md` has `STATUS: ACTIVE`
    - Confirm `task-registry/task-catalog.yaml` entry is `ACTIVE` / `environment: production`

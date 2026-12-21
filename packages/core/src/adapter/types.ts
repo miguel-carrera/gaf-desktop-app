@@ -115,6 +115,14 @@ export interface TaskManifest {
   failureProtocol: Record<string, string>;
 }
 
+/** The only status that a task can move to from its current one. */
+export interface NextStep {
+  /** ACTIVE means deploying the task. */
+  status: 'APPROVED' | 'IN_DEVELOPMENT' | 'VALIDATED' | 'ACTIVE' | 'DEPRECATED';
+  /** Why the step isn't possible right now. */
+  blockedBy?: string;
+}
+
 export interface TaskDetail extends TaskSummary {
   /** Full path of the task folder. */
   folder: string;
@@ -129,6 +137,10 @@ export interface TaskDetail extends TaskSummary {
   files: string[];
   /** Environments in which the task can be started. Empty for a deprecated task. */
   runnableIn: Environment[];
+  /** Absent for a task that isn't in the catalog, or has reached the end of its lifecycle. */
+  nextStep?: NextStep;
+  /** Shared libraries of the task that must be published before it can be deployed. */
+  unpublishedLibraries: string[];
 }
 
 export interface Registry {
@@ -136,6 +148,46 @@ export interface Registry {
   entities: { id: string; kind: string; properties: Record<string, unknown> }[];
   allowedValues: { title: string; values: { value: string; meaning: string }[] }[];
   issues: Issue[];
+}
+
+export type VersionBump = 'major' | 'minor' | 'patch';
+
+/** A folder under shared/, with its published versions. */
+export interface SharedLibrary {
+  /** The folder that holds the library, such as "clients". */
+  category: string;
+  name: string;
+  /** Without an unversioned folder, there is nothing to publish from. */
+  hasDevelopmentFolder: boolean;
+  /** Newest first. */
+  versions: string[];
+}
+
+/** What the user enters to add a task to the catalog. */
+export interface TaskRegistration {
+  id: string;
+  name: string;
+  version: string;
+  complexityTier: string;
+  owner: string;
+  trigger: string;
+  businessGoal: string;
+  successMetric: string;
+}
+
+/** The result of one framework script. */
+export interface ActionRecord {
+  id: string;
+  /** For example "Approve Daily Sales Summary". */
+  title: string;
+  startedAt: string;
+  command: string;
+  /** The JSON that the script received in a file, if any. */
+  payload?: string;
+  /** Absent if the script couldn't start, or took too long. */
+  exitCode?: number;
+  output: string;
+  succeeded: boolean;
 }
 
 /** Which data may have changed on disk. */
@@ -148,6 +200,7 @@ export interface TierAdapter {
   getRunFolder(task: TaskSummary, environment: Environment): Promise<string>;
   listRuns(filter?: RunFilter): Promise<RunRecord[]>;
   getRegistry(): Promise<Registry>;
+  listLibraries(): Promise<SharedLibrary[]>;
   /** Calls `onChange` after files change. Returns a function that stops watching. */
   watch(onChange: (kinds: ChangeKind[]) => void): () => Promise<void>;
 }

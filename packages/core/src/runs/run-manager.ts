@@ -65,8 +65,8 @@ interface LiveRun {
   notice?: NodeJS.Timeout;
 }
 
-/** Variables for the task: the user's own, without the ones that belong to this app. */
-function taskEnvironment(env: NodeJS.ProcessEnv, nodePath: string): NodeJS.ProcessEnv {
+/** Variables for a child process: the user's own, without the ones that belong to this app. */
+export function childEnvironment(env: NodeJS.ProcessEnv, nodePath: string): NodeJS.ProcessEnv {
   const result = Object.fromEntries(
     Object.entries(env).filter(([name]) => !name.toUpperCase().startsWith('ELECTRON_')),
   );
@@ -154,7 +154,7 @@ export class RunManager {
     const startedAt = new Date().toISOString();
     const child = spawn(nodePath, ['run.js'], {
       cwd: folder,
-      env: taskEnvironment(options.env ?? process.env, nodePath),
+      env: childEnvironment(options.env ?? process.env, nodePath),
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
       // Gives the task its own process group, so that Stop also ends what the task started.

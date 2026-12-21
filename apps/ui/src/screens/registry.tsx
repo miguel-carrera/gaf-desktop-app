@@ -1,9 +1,10 @@
 import type { Registry } from '@gaf/console-core/ipc';
 import { useState, type ReactNode } from 'react';
+import { PublishLibrary } from '@/components/actions';
 import { Empty, ExpandIcon, Facts, IssueList, QueryView, SearchField } from '@/components/common';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { valueLabel } from '@/lib/format';
-import { useRegistry } from '@/queries';
+import { useLibraries, useRegistry } from '@/queries';
 
 type Properties = Record<string, unknown>;
 
@@ -61,7 +62,8 @@ function RegistryRow({
   );
 }
 
-function RegistryContent({ registry }: { registry: Registry }) {
+function RegistryContent({ registry, workspaceId }: { registry: Registry; workspaceId: string }) {
+  const query = useLibraries(workspaceId);
   const [search, setSearch] = useState('');
   const words = search.trim().toLowerCase();
   // Searches every property, so a table's field can be found by name.
@@ -72,6 +74,7 @@ function RegistryContent({ registry }: { registry: Registry }) {
   );
   const entities = registry.entities.filter(matches);
   const storage = registry.storageNodes.filter(matches);
+  const libraries = query.data?.filter(matches) ?? [];
   const allowedValues = registry.allowedValues.filter(matches);
   const empty = <Empty>{words ? 'Nothing matches your search.' : 'Nothing is registered.'}</Empty>;
 
@@ -86,6 +89,7 @@ function RegistryContent({ registry }: { registry: Registry }) {
         <TabsList aria-label="Registry">
           <TabsTrigger value="data">Data ({entities.length})</TabsTrigger>
           <TabsTrigger value="storage">Storage ({storage.length})</TabsTrigger>
+          <TabsTrigger value="libraries">Shared libraries ({libraries.length})</TabsTrigger>
           <TabsTrigger value="values">Allowed values ({allowedValues.length})</TabsTrigger>
         </TabsList>
         <TabsContent value="data">
@@ -121,6 +125,30 @@ function RegistryContent({ registry }: { registry: Registry }) {
             ))}
           </ul>
         </TabsContent>
+        <TabsContent value="libraries">
+          <QueryView
+            query={query}
+            loading="Reading libraries…"
+            failed="The libraries can’t be shown"
+          >
+            {() =>
+              libraries.length === 0 ? (
+                empty
+              ) : (
+                <ul>
+                  {libraries.map((library) => (
+                    <li
+                      key={`${library.category}/${library.name}`}
+                      className="border-t py-3 first:border-t-0"
+                    >
+                      <PublishLibrary library={library} />
+                    </li>
+                  ))}
+                </ul>
+              )
+            }
+          </QueryView>
+        </TabsContent>
         <TabsContent value="values" className="space-y-6">
           {allowedValues.length === 0 && empty}
           {allowedValues.map(({ title, values }) => (
@@ -144,7 +172,7 @@ export function RegistryScreen({ workspaceId }: { workspaceId: string }) {
   const query = useRegistry(workspaceId);
   return (
     <QueryView query={query} loading="Reading the registry…" failed="The registry can’t be shown">
-      {(registry) => <RegistryContent registry={registry} />}
+      {(registry) => <RegistryContent registry={registry} workspaceId={workspaceId} />}
     </QueryView>
   );
 }

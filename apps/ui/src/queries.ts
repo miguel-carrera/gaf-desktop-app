@@ -1,4 +1,4 @@
-import type { RunFilter, WorkspaceState } from '@gaf/console-core/ipc';
+import type { ActionRecord, RunFilter, WorkspaceState } from '@gaf/console-core/ipc';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
@@ -52,6 +52,29 @@ export function useChooseNode() {
 
 export const useRegistry = (workspaceId: string) =>
   useQuery({ queryKey: ['registry', workspaceId], queryFn: () => window.gaf.getRegistry() });
+
+/** Under the "tasks" key, because the main process reports library changes as task changes. */
+export const useLibraries = (workspaceId: string) =>
+  useQuery({
+    queryKey: ['tasks', 'libraries', workspaceId],
+    queryFn: () => window.gaf.listLibraries(),
+  });
+
+export const useActions = (workspaceId: string) =>
+  useQuery({ queryKey: ['actions', workspaceId], queryFn: () => window.gaf.listActions() });
+
+/** Runs a framework script. Resolves after the tasks were read again, whatever the result. */
+export function useAction<T>(action: (input: T) => Promise<ActionRecord | null>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: action,
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['tasks'] }),
+        client.invalidateQueries({ queryKey: ['actions'] }),
+      ]),
+  });
+}
 
 /** Adds, opens, or removes a workspace, then shows the new state. */
 export function useWorkspaceAction<T>(action: (input: T) => Promise<WorkspaceState>) {

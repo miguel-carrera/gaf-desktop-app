@@ -1,4 +1,5 @@
 import type {
+  ActionRecord,
   ChangeKind,
   Registry,
   RunLink,
@@ -85,6 +86,7 @@ const detail = (id: string): TaskDetail => ({
   folder: `/shop/library/${id}`,
   files: ['run.js'],
   runnableIn: ['test', 'production'],
+  unpublishedLibraries: [],
   automationDoc:
     '---\nSTATUS: Active\n---\n# Guide title\n[Site](https://example.com)\n\n<script>x</script>',
   manifestText: 'task_id: x',
@@ -128,6 +130,8 @@ function renderApp(api: Partial<Window['gaf']> = {}) {
         ),
       ),
     getRegistry: () => Promise.resolve(registry),
+    listLibraries: () => Promise.resolve([]),
+    listActions: () => Promise.resolve([]),
     getNode: () => Promise.resolve({ path: '/bin/node', version: '24.0.0', supported: true }),
     getRunOutput: () => Promise.resolve({ text: 'Read 3 sales', truncated: false }),
     onRunOutput: () => () => undefined,
@@ -515,4 +519,120 @@ it('helps when Node is missing', async () => {
   await press('Choose another Node');
   expect(await screen.findByText('/my/node')).toBeDefined();
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+const record = (values: Partial<ActionRecord> = {}): ActionRecord => ({
+  id: 'action',
+  title: 'Approve New Report',
+  startedAt: new Date().toISOString(),
+  command: 'node scripts/register-task.js payload.json',
+  exitCode: 0,
+  output: 'Updated task',
+  succeeded: true,
+  ...values,
+});
+
+it('moves a task to its next step and shows the result', async () => {
+  let status = 'DRAFT';
+  const advanceTask = vi
+    .fn<Window['gaf']['advanceTask']>()
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce(record({ succeeded: false, exitCode: 1, output: 'Disk is full' }))
+    .mockImplementationOnce(() => {
+      status = 'APPROVED';
+      return Promise.resolve(record());
+    });
+  renderApp({
+    ...developer,
+    advanceTask,
+    getTask: (id) =>
+      Promise.resolve({
+        ...detail(id),
+        status,
+        nextStep:
+          status === 'DRAFT'
+            ? { status: 'APPROVED' }
+            : { status: 'IN_DEVELOPMENT', blockedBy: 'The folder is missing.' },
+      }),
+  });
+  await press('New Report');
+  await press('Approve');
+  // Canceled, so nothing is shown.
+  expect(advanceTask).toHaveBeenCalledWith('New Report', 'APPROVED');
+  await press('Approve');
+  expect((await screen.findByRole('alert')).textContent).toContain('Disk is full');
+  await press('Approve');
+  expect((await screen.findByRole('status')).textContent).toBe('Done: Approve New Report');
+  const next = await screen.findByRole<HTMLButtonElement>('button', { name: 'Start development' });
+  expect(next.disabled).toBe(true);
+  expect(screen.getByText('The folder is missing.')).toBeDefined();
+});
+
+it('offers no changes in read-only mode', async () => {
+  renderApp({
+    getTask: (id) =>
+      Promise.resolve({ ...detail(id), inCatalog: false, nextStep: { status: 'DEPRECATED' } }),
+  });
+  await shownTasks();
+  expect(screen.queryByRole('button', { name: 'Register a task' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Changes' })).toBeNull();
+  await press('Sales Summary');
+  await screen.findByText('Save time.');
+  expect(screen.queryByRole('region', { name: 'Next step' })).toBeNull();
+});
+
+it('registers a task from its folder, and keeps the form after a problem', async () => {
+  const registerTask = vi
+    .fn<Window['gaf']['registerTask']>()
+    .mockRejectedValueOnce(new Error('The owner is missing.'))
+    .mockResolvedValueOnce(record());
+  renderApp({
+    ...developer,
+    registerTask,
+    getTask: (id) => Promise.resolve({ ...detail(id), inCatalog: false, trigger: 'SOMETIMES' }),
+  });
+  await press('New Report');
+  await press('Register');
+  expect(screen.getByLabelText<HTMLInputElement>('Task ID').readOnly).toBe(true);
+  fireEvent.change(screen.getByLabelText('Success measure'), { target: { value: 'Faster' } });
+  await press('Register');
+  expect((await screen.findByRole('alert')).textContent).toBe('The owner is missing.');
+  await press('Register');
+  expect(await screen.findByRole('heading', { name: /New Report/ })).toBeDefined();
+  expect(registerTask).toHaveBeenLastCalledWith({
+    id: 'New Report',
+    name: 'New Report',
+    version: '1.0.0',
+    owner: 'Sales',
+    trigger: 'MANUAL',
+    complexityTier: 'SIMPLE',
+    businessGoal: 'Save time.',
+    successMetric: 'Faster',
+  });
+});
+
+it('publishes a library and lists the changes', async () => {
+  const publishLibrary = vi.fn(() => Promise.resolve(record({ title: 'Publish utils/csv' })));
+  renderApp({
+    ...developer,
+    publishLibrary,
+    listLibraries: () =>
+      Promise.resolve([
+        { category: 'utils', name: 'csv', hasDevelopmentFolder: true, versions: ['1.0.0'] },
+      ]),
+    listActions: () => Promise.resolve([record({ payload: '{ "status": "APPROVED" }' })]),
+  });
+  await press('Registry');
+  const tab = await screen.findByRole('tab', { name: 'Shared libraries (1)' });
+  fireEvent.mouseDown(tab);
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Kind of change' }), {
+    target: { value: 'minor' },
+  });
+  await press('Publish');
+  expect(await screen.findByText('Done: Publish utils/csv')).toBeDefined();
+  expect(publishLibrary).toHaveBeenCalledWith('utils', 'csv', 'minor');
+
+  await press('Changes');
+  expect(await screen.findByText('Approve New Report')).toBeDefined();
+  expect(screen.getByText('{ "status": "APPROVED" }')).toBeDefined();
 });

@@ -39,10 +39,11 @@ The resolved folder must exist and contain `Test/` and `Production/`, otherwise 
 | `deploy-task.js <task_id>` | Production copy + catalog (uses register-task) |
 | `publish-library.js <category> <name> [bump]` | `shared/` in automations library |
 
-**Register:** New task needs `task_id` and required fields; update passes `task_id` + partial fields. See `task-payload.example.json`.
+**Register:** New task needs `task_id` and required fields; update passes `task_id` + partial fields. When the payload includes `status`, `STATUS` in the task's `task-definition.md` is updated too. See `task-payload.example.json`.
 
 ```bash
 node scripts/register-task.js scripts/task-payload.example.json
+# deploy-task.js requires status VALIDATED in the catalog
 node scripts/deploy-task.js my-task
 ```
 

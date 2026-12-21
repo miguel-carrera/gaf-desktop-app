@@ -5,7 +5,7 @@
 ## 1. METADATA
 - **OWNER**: [Name/Department]
 - **COMPLEXITY_TIER**: [SIMPLE | MID_COMPLEX | COMPLEX]
-- **STATUS**: [DRAFT | APPROVED | IN_DEVELOPMENT | ACTIVE | DEPRECATED]
+- **STATUS**: [DRAFT | APPROVED | IN_DEVELOPMENT | VALIDATED | ACTIVE | DEPRECATED]
 - **EFFORT_TIME**: [Estimated human time the task currently consumes, e.g., '30 min per run' or '3 hrs/week']
 - **VERSION**: 1.0
 

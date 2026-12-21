@@ -1,7 +1,8 @@
 import type { AppConfigState, IpcArgs, IpcChannel, IpcResult } from '@gaf/console-core/ipc';
 import { findNode } from '@gaf/console-core';
 import { app, dialog, ipcMain } from 'electron';
-import { isSameOrigin } from './security';
+import type { ActionService } from './action-service';
+import { isChannelAllowed, isSameOrigin } from './security';
 import type { RunService } from './run-service';
 import type { WorkspaceService } from './workspace-service';
 
@@ -11,6 +12,7 @@ export function registerIpcHandlers(
   config: AppConfigState,
   workspaces: WorkspaceService,
   runs: RunService,
+  actions: ActionService,
 ): void {
   function handle<C extends IpcChannel>(
     channel: C,
@@ -21,6 +23,9 @@ export function registerIpcHandlers(
       const frame = event.senderFrame;
       if (!frame || frame.parent || !isSameOrigin(frame.url, rendererUrl)) {
         throw new Error(`Blocked IPC call to ${channel} from an untrusted page`);
+      }
+      if (!isChannelAllowed(channel, config.mode)) {
+        throw new Error('This is only available in developer mode.');
       }
       return handler(...(args as IpcArgs<C>));
     });
@@ -50,6 +55,12 @@ export function registerIpcHandlers(
   handle('runs:stop', (runId) => runs.stop(runId));
   handle('runs:output', (runId) => runs.manager.output(runId));
   handle('registry:get', () => workspaces.adapter.getRegistry());
+  handle('libraries:list', () => workspaces.adapter.listLibraries());
+
+  handle('actions:list', () => actions.list());
+  handle('actions:register', (task) => actions.register(task));
+  handle('actions:advance', (taskId, status) => actions.advance(taskId, status));
+  handle('actions:publish', (category, name, bump) => actions.publish(category, name, bump));
 
   const { settings } = workspaces;
   handle('node:get', () => findNode({ savedPath: settings.settings.nodePath }));

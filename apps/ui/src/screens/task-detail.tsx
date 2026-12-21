@@ -1,7 +1,14 @@
-import type { AppMode, Environment, TaskDetail } from '@gaf/console-core/ipc';
+import type {
+  AppMode,
+  Environment,
+  NextStep,
+  TaskDetail,
+  TaskSummary,
+} from '@gaf/console-core/ipc';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowLeft, Play } from 'lucide-react';
 import { useState } from 'react';
+import { ActionOutcome, PublishLibrary } from '@/components/actions';
 import {
   Empty,
   Facts,
@@ -16,7 +23,7 @@ import { RunList } from '@/components/run-list';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { errorText, fullTime, successRate, valueLabel } from '@/lib/format';
-import { useRuns, useTask } from '@/queries';
+import { useAction, useLibraries, useRuns, useTask } from '@/queries';
 
 /** The catalog can hold a time, a plain date, or other text. Only a time needs formatting. */
 const registrationDate = (value: string) =>
@@ -198,12 +205,77 @@ function RunButton({
   );
 }
 
+const STEPS: Record<NextStep['status'], { text: string; action: string }> = {
+  APPROVED: { text: 'Approve the requirements', action: 'Approve' },
+  IN_DEVELOPMENT: { text: 'Start development', action: 'Start development' },
+  VALIDATED: { text: 'Mark the task as validated, after testing it', action: 'Mark as validated' },
+  ACTIVE: { text: 'Deploy the task to production', action: 'Deploy' },
+  DEPRECATED: { text: 'Retire the task when it’s no longer needed', action: 'Deprecate' },
+};
+
+/** Moves the task along its lifecycle. Only for developers. */
+function Lifecycle({
+  task,
+  workspaceId,
+  onRegister,
+}: {
+  task: TaskDetail;
+  workspaceId: string;
+  onRegister: () => void;
+}) {
+  const { nextStep, unpublishedLibraries } = task;
+  const libraries = useLibraries(workspaceId);
+  const advance = useAction((status: string) => window.gaf.advanceTask(task.id, status));
+  const unpublished = libraries.data?.filter(({ category, name }) =>
+    unpublishedLibraries.includes(`${category}/${name}`),
+  );
+  if (task.inCatalog && !nextStep && !advance.data) return null;
+
+  return (
+    <section aria-label="Next step" className="space-y-3 rounded-lg border p-4 text-sm">
+      {!task.inCatalog && (
+        <div className="flex items-center gap-4">
+          <p className="mr-auto">Next step: add the task to the catalog</p>
+          <Button variant="outline" onClick={onRegister}>
+            Register
+          </Button>
+        </div>
+      )}
+      {nextStep && (
+        <div className="flex items-center gap-4">
+          <div className="mr-auto space-y-1">
+            <p>Next step: {STEPS[nextStep.status].text}</p>
+            {nextStep.blockedBy && <p className="text-warning">{nextStep.blockedBy}</p>}
+          </div>
+          <Button
+            variant="outline"
+            disabled={nextStep.blockedBy !== undefined || advance.isPending}
+            onClick={() => advance.mutate(nextStep.status)}
+          >
+            {STEPS[nextStep.status].action}
+          </Button>
+        </div>
+      )}
+      <ActionOutcome action={advance} />
+      {unpublished && unpublished.length > 0 && (
+        <div className="space-y-3 border-t pt-3">
+          <p className="font-medium">Shared libraries to publish</p>
+          {unpublished.map((library) => (
+            <PublishLibrary key={`${library.category}/${library.name}`} library={library} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function TaskDetailScreen({
   workspaceId,
   taskId,
   mode,
   runId,
   onBack,
+  onRegister,
 }: {
   workspaceId: string;
   taskId: string;
@@ -211,6 +283,7 @@ export function TaskDetailScreen({
   /** The run to show first, if the user came here from a run. */
   runId?: string | undefined;
   onBack: () => void;
+  onRegister: (task: TaskSummary) => void;
 }) {
   const query = useTask(workspaceId, taskId);
   const [openRunId, setOpenRunId] = useState(runId);
@@ -237,6 +310,13 @@ export function TaskDetailScreen({
                 setTab('runs');
               }}
             />
+            {isDeveloper && (
+              <Lifecycle
+                task={task}
+                workspaceId={workspaceId}
+                onRegister={() => onRegister(task)}
+              />
+            )}
             {task.issues.length > 0 && (
               <section aria-label="Problems" className="bg-warning/10 rounded-md px-3 pt-1 pb-2">
                 <IssueList issues={task.issues} explain />

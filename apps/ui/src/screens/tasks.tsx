@@ -77,11 +77,13 @@ function TaskTable({
   now,
   isDeveloper,
   onOpenTask,
+  onRegister,
 }: {
   list: TaskList;
   now: number;
   isDeveloper: boolean;
   onOpenTask: (taskId: string) => void;
+  onRegister: () => void;
 }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -119,6 +121,11 @@ function TaskTable({
             ...statuses.map((value) => ({ value, label: valueLabel(value) })),
           ]}
         />
+        {isDeveloper && (
+          <Button variant="outline" onClick={onRegister}>
+            Register a task
+          </Button>
+        )}
       </header>
 
       {withIssues > 0 && (
@@ -187,10 +194,12 @@ export function TasksScreen({
   workspaceId,
   mode,
   onOpenTask,
+  onRegister,
 }: {
   workspaceId: string;
   mode: AppMode;
   onOpenTask: (taskId: string) => void;
+  onRegister: () => void;
 }) {
   const query = useTasks(workspaceId);
   return (
@@ -201,6 +210,7 @@ export function TasksScreen({
           now={query.dataUpdatedAt}
           isDeveloper={mode === 'developer'}
           onOpenTask={onOpenTask}
+          onRegister={onRegister}
         />
       )}
     </QueryView>

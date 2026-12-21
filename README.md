@@ -41,6 +41,12 @@ The app runs a task with the user's own Node, in the task's folder. It keeps a r
 - Closing the window doesn't stop running tasks. Quitting the app asks first.
 - A task gets the same environment variables as the app. An app opened from Finder or the Dock doesn't have the variables that are set in the shell's startup files.
 
+## Changing tasks
+
+In developer mode, the app can register tasks, move them through their lifecycle, deploy them, and publish shared libraries. It does this only by running the workspace's own scripts in `gaf-core-knowledge/scripts`, and it shows each command for confirmation first. Every change is recorded in `actions.jsonl` in the app's data folder.
+
+The scripts need their packages once per workspace: `npm install --prefix <core knowledge folder>/scripts`.
+
 ## Modes
 
 The app reads `config.json` from its data folder when it starts. The Workspaces screen shows the full path. If the file doesn't exist, the app creates it in read-only mode.

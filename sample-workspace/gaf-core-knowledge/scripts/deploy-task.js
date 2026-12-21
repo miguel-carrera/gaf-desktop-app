@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
  * Deploy a validated task from Test to Production.
+ * The task must have status VALIDATED in task-registry/task-catalog.yaml.
  * 1. Copies the task folder from Test/ to Production/
  * 2. Sets STATUS to ACTIVE in task-definition.md
  * 3. Updates the task entry in task-registry/task-catalog.yaml (status ACTIVE, environment production)
@@ -14,7 +15,8 @@ const {
   AUTOMATIONS_LIBRARY_PATH,
   AUTOMATIONS_LIBRARY,
 } = require('./config.js');
-const { registerOrUpdateTask } = require('./register-task.js');
+const { registerOrUpdateTask, getCatalogStatus } = require('./register-task.js');
+const { setTaskDefinitionStatus } = require('./lib/task-definition.js');
 
 const { TEST_DIR, PRODUCTION_DIR, SHARED_DIR } = AUTOMATIONS_LIBRARY;
 
@@ -31,13 +33,6 @@ function copyRecursive(src, dest) {
   } else {
     fs.copyFileSync(src, dest);
   }
-}
-
-function setTaskDefinitionStatus(taskDefPath, status) {
-  let content = fs.readFileSync(taskDefPath, 'utf8');
-  content = content.replace(/^STATUS:\s*.*$/m, 'STATUS: ' + status);
-  content = content.replace(/^(-\s*\*\*STATUS\*\*:\s*).*$/m, '$1' + status);
-  fs.writeFileSync(taskDefPath, content);
 }
 
 /**
@@ -90,6 +85,17 @@ function main() {
     process.exit(1);
   }
 
+  const status = getCatalogStatus(taskId);
+  if (status !== 'VALIDATED') {
+    console.error(
+      'Deploy aborted. The task must have status VALIDATED in the task catalog, but ' +
+      (status ? 'its status is ' + status + '.' : 'it is not registered.')
+    );
+    console.error('After Phase 3 validation passes, set the status with: node scripts/register-task.js <task-payload.json>');
+    console.error('  { "task_id": "' + taskId + '", "status": "VALIDATED" }');
+    process.exit(1);
+  }
+
   const unpublished = getUnpublishedSharedDependencies(srcDir);
   if (unpublished.length > 0) {
     console.error('Deploy aborted. The following shared libraries are in development (not published).');
@@ -119,15 +125,11 @@ function main() {
     console.warn('No task-definition.md found in destination; remember to set STATUS to ACTIVE.');
   }
 
-  const result = registerOrUpdateTask(
+  registerOrUpdateTask(
     { task_id: taskId, status: 'ACTIVE', environment: 'production' },
     { addIfNew: false }
   );
-  if (result.updated) {
-    console.log('Updated task registry: status ACTIVE, environment production');
-  } else {
-    console.warn('Task not in registry; add it with: node scripts/register-task.js <task-payload.json>');
-  }
+  console.log('Updated task registry: status ACTIVE, environment production');
 }
 
 main();

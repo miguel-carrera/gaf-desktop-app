@@ -3,6 +3,7 @@
  * Add or update a task in the task-registry (task-catalog.yaml).
  * Pass task data as a JSON file. For a new task, all required fields are needed.
  * For an existing task_id, only include fields you want to update (partial data).
+ * When status is included, STATUS in the task's task-definition.md is updated too.
  * See docs/operational-workflows.md §1 (Register) and §4 (Deploy) for the full process.
  */
 
@@ -14,11 +15,12 @@ const {
   AUTOMATIONS_LIBRARY_PATH,
   AUTOMATIONS_LIBRARY,
 } = require('./config.js');
+const { setTaskDefinitionStatus } = require('./lib/task-definition.js');
 
 const { TEST_DIR, PRODUCTION_DIR } = AUTOMATIONS_LIBRARY;
 
 /** Statuses where task code lives under Test/ until deploy-task.js promotes to Production/. */
-const TEST_LIFECYCLE_STATUSES = new Set(['DRAFT', 'IN_DEVELOPMENT', 'APPROVED']);
+const TEST_LIFECYCLE_STATUSES = new Set(['DRAFT', 'IN_DEVELOPMENT', 'APPROVED', 'VALIDATED']);
 
 function formatLocation(prefix, taskId) {
   return `${prefix}/${taskId}`.replace(/\\/g, '/');
@@ -102,7 +104,7 @@ const REQUIRED_FOR_NEW = [
   'success_metric',
 ];
 
-const STATUS_VALUES = ['DRAFT', 'APPROVED', 'ACTIVE', 'IN_DEVELOPMENT', 'DEPRECATED'];
+const STATUS_VALUES = ['DRAFT', 'APPROVED', 'IN_DEVELOPMENT', 'VALIDATED', 'ACTIVE', 'DEPRECATED'];
 
 function loadTaskPayload(inputPath) {
   const absPath = path.isAbsolute(inputPath) ? inputPath : path.resolve(process.cwd(), inputPath);
@@ -178,11 +180,26 @@ function mergeIntoEntry(existing, payload) {
   return merged;
 }
 
+/** Status of a task in the catalog, or undefined when the task is not registered. */
+function getCatalogStatus(taskId) {
+  const catalog = YAML.parse(fs.readFileSync(TASK_CATALOG_PATH, 'utf8'));
+  return catalog?.registered_tasks?.[taskId]?.status;
+}
+
+/** Path of the task-definition.md in the task's folder, or null if there is none (yet). */
+function findTaskDefinition(location) {
+  const taskDefPath = path.resolve(AUTOMATIONS_LIBRARY_PATH, location, 'task-definition.md');
+  const relative = path.relative(AUTOMATIONS_LIBRARY_PATH, taskDefPath);
+  // Never write outside the automations library, whatever location says.
+  if (relative.startsWith('..') || path.isAbsolute(relative)) return null;
+  return fs.existsSync(taskDefPath) ? taskDefPath : null;
+}
+
 /**
  * Add or update a task in the catalog from a payload object.
  * @param {object} payload - Task data (full for new, partial for update).
  * @param {{ addIfNew?: boolean }} options - addIfNew: if false, do nothing when task_id is not in catalog (default true).
- * @returns {{ updated: boolean, taskId: string, isUpdate?: boolean }} - updated: whether the catalog was written; taskId: the task_id; isUpdate: true if existing task was updated.
+ * @returns {{ updated: boolean, taskId: string, isUpdate?: boolean, updatedDefinition?: string }} - updated: whether the catalog was written; taskId: the task_id; isUpdate: true if existing task was updated; updatedDefinition: the task-definition.md whose STATUS changed, if any.
  */
 function registerOrUpdateTask(payload, options = {}) {
   const { addIfNew = true } = options;
@@ -215,10 +232,19 @@ function registerOrUpdateTask(payload, options = {}) {
     catalog.registered_tasks[taskId] = entry;
   }
 
+  // Before the catalog, so that a definition that can't be written leaves both files unchanged.
+  let updatedDefinition;
+  if (payload.status !== undefined) {
+    const taskDefPath = findTaskDefinition(catalog.registered_tasks[taskId].location);
+    if (taskDefPath && setTaskDefinitionStatus(taskDefPath, payload.status)) {
+      updatedDefinition = taskDefPath;
+    }
+  }
+
   catalog.last_updated = new Date().toISOString();
   const newYaml = YAML.stringify(catalog, { lineWidth: 0 });
   fs.writeFileSync(TASK_CATALOG_PATH, newYaml, 'utf8');
-  return { updated: true, taskId, isUpdate };
+  return { updated: true, taskId, isUpdate, updatedDefinition };
 }
 
 function main() {
@@ -247,6 +273,7 @@ function main() {
   const result = registerOrUpdateTask(payload);
   console.log(result.isUpdate ? 'Updated task:' : 'Registered task:', result.taskId);
   console.log('Catalog:', TASK_CATALOG_PATH);
+  if (result.updatedDefinition) console.log('Updated STATUS in:', result.updatedDefinition);
 }
 
 if (require.main === module) {
@@ -255,6 +282,7 @@ if (require.main === module) {
 
 module.exports = {
   registerOrUpdateTask,
+  getCatalogStatus,
   resolveLocation,
   defaultLocation,
   detectLocationFromFilesystem,

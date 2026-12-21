@@ -115,7 +115,7 @@ describe('the sample workspace', () => {
     expect(registry.issues).toEqual([]);
     expect(registry.storageNodes.map(({ id }) => id)).toContain('local_files');
     expect(registry.entities).toHaveLength(6);
-    expect(registry.allowedValues.map(({ values }) => values.length)).toEqual([5, 3, 4]);
+    expect(registry.allowedValues.map(({ values }) => values.length)).toEqual([6, 3, 4]);
     expect(registry.allowedValues[1]?.values[0]).toEqual({
       value: 'running',
       meaning: 'Task has started and is in progress.',

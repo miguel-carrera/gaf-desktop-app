@@ -1,3 +1,11 @@
+export { ActionLog } from './actions/action-log';
+export {
+  ActionRunner,
+  commandText,
+  payloadText,
+  type PlannedAction,
+} from './actions/action-runner';
+export { BaseActions } from './base/actions';
 export { BaseAdapter } from './base/base-adapter';
 export { loadConfig } from './config/index';
 export * from './ipc/index';

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { APP_URL, developmentCsp, isSameOrigin, PRODUCTION_CSP } from './security';
+import {
+  APP_URL,
+  developmentCsp,
+  isChannelAllowed,
+  isSameOrigin,
+  PRODUCTION_CSP,
+} from './security';
 
 describe('isSameOrigin', () => {
   it('accepts pages from the app origin', () => {
@@ -31,5 +37,13 @@ describe('content security policy', () => {
     expect(developmentCsp('http://localhost:5173/')).toContain(
       "connect-src 'self' ws://localhost:5173;",
     );
+  });
+});
+
+describe('isChannelAllowed', () => {
+  it('allows changes to the workspace only in developer mode', () => {
+    expect(isChannelAllowed('actions:advance', 'readonly')).toBe(false);
+    expect(isChannelAllowed('actions:advance', 'developer')).toBe(true);
+    expect(isChannelAllowed('runs:start', 'readonly')).toBe(true);
   });
 });

@@ -6,6 +6,7 @@ import type {
   Registry,
   RunFilter,
   RunRecord,
+  SharedLibrary,
   TaskDetail,
   TaskList,
   TaskManifest,
@@ -18,14 +19,14 @@ import { mergeRuns } from '../runs/merge';
 import type { ConsoleRun } from '../runs/run-manager';
 import { CATALOG_FILE, parseCatalog, type CatalogEntry } from './catalog';
 import { errorMessage, isFile, isFolder, listFilesBelow, listFolder, readText } from './files';
+import { findUnpublished, isPublished, listLibraries } from './libraries';
+import { findNextStep, supportsValidated } from './lifecycle';
 import { parseManifest, parseTaskDefinition, type TaskDefinition } from './task-files';
 import { readRegistry } from './registry';
 import { findLogFolders, RunLogReader } from './runs';
 import { watchWorkspace } from './watch';
 
 const ENVIRONMENT_FOLDERS = { test: 'Test', production: 'Production' } as const;
-const PUBLISHED_LIBRARY = /_v\d+\.\d+\.\d+$/;
-// VALIDATED is not in the framework yet (M0 step 1 in the plan).
 const LIFECYCLE_STATUSES = new Set([
   'DRAFT',
   'APPROVED',
@@ -94,19 +95,30 @@ export class BaseAdapter implements TierAdapter {
     if (!task) throw new Error(`Task not found: ${taskId}`);
 
     const folder = resolveInside(this.#library, task.location);
-    if (!folder) return { ...task, folder: '', files: [], runnableIn: [] };
-    const [{ definitionText, manifestText, manifest }, automationDoc, files, runnableIn] =
-      await Promise.all([
-        this.#readTaskFolder(folder, task.location),
-        readText(path.join(folder, 'automation-doc.md')),
-        listFilesBelow(folder),
-        this.#findRunnable(task),
-      ]);
+    if (!folder)
+      return { ...task, folder: '', files: [], runnableIn: [], unpublishedLibraries: [] };
+    const [
+      { definitionText, manifestText, manifest },
+      automationDoc,
+      files,
+      runnableIn,
+      validatedIsSupported,
+    ] = await Promise.all([
+      this.#readTaskFolder(folder, task.location),
+      readText(path.join(folder, 'automation-doc.md')),
+      listFilesBelow(folder),
+      this.#findRunnable(task),
+      supportsValidated(this.#brain),
+    ]);
+    const unpublishedLibraries = await findUnpublished(this.#library, manifest);
+    const nextStep = findNextStep(task, unpublishedLibraries, validatedIsSupported);
     return {
       ...task,
       folder,
       files,
       runnableIn,
+      unpublishedLibraries,
+      ...(nextStep && { nextStep }),
       ...(definitionText !== undefined && { definition: definitionText }),
       ...(automationDoc !== undefined && { automationDoc }),
       ...(manifestText !== undefined && { manifestText }),
@@ -140,6 +152,10 @@ export class BaseAdapter implements TierAdapter {
 
   getRegistry(): Promise<Registry> {
     return readRegistry(this.#brain);
+  }
+
+  listLibraries(): Promise<SharedLibrary[]> {
+    return listLibraries(this.#library);
   }
 
   watch(onChange: (kinds: ChangeKind[]) => void): () => Promise<void> {
@@ -316,8 +332,8 @@ export class BaseAdapter implements TierAdapter {
         code: 'status-mismatch',
         message:
           `The catalog says ${entry.status}, but task-definition.md says ${status ?? 'nothing'}. ` +
-          'Changing the status with register-task.js updates only the catalog, so ' +
-          'task-definition.md may be out of date.',
+          'Older versions of register-task.js update only the catalog, so task-definition.md ' +
+          'may be out of date.',
         file: `${entry.location}/task-definition.md`,
       },
     ];
@@ -332,7 +348,7 @@ export class BaseAdapter implements TierAdapter {
       if (!library || !(await isFolder(library))) {
         const message = `The task uses a shared library that doesn't exist: ${folder}`;
         issues.push({ code: 'missing-library', message, file });
-      } else if (isProduction && !PUBLISHED_LIBRARY.test(folder)) {
+      } else if (isProduction && !isPublished(folder)) {
         const message = `The task is in production, but uses an unpublished library: ${folder}`;
         issues.push({ code: 'unpublished-library', message, file });
       }

@@ -23,3 +23,12 @@ export async function copySample() {
     remove: () => rm(root, { recursive: true, force: true, maxRetries: 5 }),
   };
 }
+
+/** Does what "npm install" does in the scripts folder, without a network. */
+export async function installScripts(brainPath: string): Promise<void> {
+  await cp(
+    path.resolve(import.meta.dirname, '../../node_modules/yaml'),
+    path.join(brainPath, 'scripts/node_modules/yaml'),
+    { recursive: true, dereference: true },
+  );
+}
