@@ -2,7 +2,7 @@
 
 A desktop app for creating, governing, and monitoring automations built with the Gitarius Automation Framework (GAF).
 
-**Status:** not started. This repository doesn't contain an app yet.
+**Status:** early development. The app opens an empty window; it can't open a GAF workspace yet.
 
 The Console is a control plane over the existing GAF operations. Changes to the Brain go through the framework's operational scripts, and build work goes through the GAF skills. The Console never writes governed files directly.
 
@@ -11,6 +11,26 @@ The Console is a control plane over the existing GAF operations. Changes to the 
 - Electron app for macOS and Windows, written in TypeScript with a React UI
 - Base tier only: flat-file Brain, local `Test/` and `Production/` folders, and local logs
 - Manual runs only; scheduled tasks are not run automatically
+
+## Development
+
+You need Node 24 or later. The pnpm version is pinned in `package.json`; `corepack enable` makes it available.
+
+```bash
+corepack enable
+pnpm install
+pnpm dev
+```
+
+`pnpm check` runs everything CI runs: formatting, linting, type checks, unit tests, a build, and end-to-end tests.
+
+| Folder          | Contents                                                                  |
+| --------------- | ------------------------------------------------------------------------- |
+| `packages/core` | `@gaf/console-core`: GAF logic and the IPC contract. No Electron imports. |
+| `apps/desktop`  | Electron main process, preload, build config, and end-to-end tests        |
+| `apps/ui`       | React UI. It reaches the main process only through `window.gaf`.          |
+
+To add an IPC call, add its channel to `IpcContract` and its method to `GafApi` in `packages/core/src/ipc`, then implement it in `apps/desktop/src/main/ipc.ts` and `apps/desktop/src/preload/index.ts`.
 
 ## Related repositories
 
