@@ -15,7 +15,8 @@ function renderApp(
   getAppInfo: Window['gaf']['getAppInfo'],
   config: AppConfigState = { mode: 'readonly', file: '/config.json' },
 ) {
-  window.gaf = { getAppInfo, getConfig: () => Promise.resolve(config) };
+  // Only the calls that this screen makes.
+  window.gaf = { getAppInfo, getConfig: () => Promise.resolve(config) } as Window['gaf'];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>

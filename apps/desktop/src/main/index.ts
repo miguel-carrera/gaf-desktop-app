@@ -1,8 +1,10 @@
 import path from 'node:path';
-import { loadConfig } from '@gaf/console-core';
+import { loadConfig, SettingsStore } from '@gaf/console-core';
+import type { IpcEvents } from '@gaf/console-core/ipc';
 import { app, BrowserWindow, session } from 'electron';
 import { registerAppScheme, serveApp } from './app-protocol';
 import { registerIpcHandlers } from './ipc';
+import { WorkspaceService } from './workspace-service';
 import { APP_URL, developmentCsp, isSameOrigin } from './security';
 
 // electron-vite sets this in development. A packaged app always uses its own files.
@@ -60,11 +62,18 @@ app.on('window-all-closed', () => {
 
 void app.whenReady().then(async () => {
   // Read once at startup: changing the mode takes effect after a restart.
-  const config = await loadConfig(path.join(app.getPath('userData'), 'config.json'));
+  const userData = app.getPath('userData');
+  const config = await loadConfig(path.join(userData, 'config.json'));
+  const settings = await SettingsStore.open(path.join(userData, 'settings.json'));
+  const workspaces = new WorkspaceService(settings, (kinds) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      window.webContents.send('workspace:changed' satisfies keyof IpcEvents, kinds);
+    }
+  });
 
   hardenSession();
   serveApp(path.join(import.meta.dirname, '../renderer'));
-  registerIpcHandlers(rendererUrl, config);
+  registerIpcHandlers(rendererUrl, config, workspaces);
   createWindow();
 
   app.on('activate', () => {

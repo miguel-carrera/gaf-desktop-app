@@ -1,0 +1,309 @@
+import path from 'node:path';
+import type {
+  ChangeKind,
+  Environment,
+  Issue,
+  Registry,
+  RunFilter,
+  RunRecord,
+  TaskDetail,
+  TaskList,
+  TaskManifest,
+  TaskSummary,
+  TierAdapter,
+  Workspace,
+} from '../adapter/types';
+import { resolveInside } from '../paths';
+import { CATALOG_FILE, parseCatalog, type CatalogEntry } from './catalog';
+import { errorMessage, isFolder, listFilesBelow, listFolder, readText } from './files';
+import { parseManifest, parseTaskDefinition, type TaskDefinition } from './task-files';
+import { readRegistry } from './registry';
+import { findLogFolders, RunLogReader } from './runs';
+import { watchWorkspace } from './watch';
+
+const ENVIRONMENT_FOLDERS = { test: 'Test', production: 'Production' } as const;
+const PUBLISHED_LIBRARY = /_v\d+\.\d+\.\d+$/;
+// VALIDATED is not in the framework yet (M0 step 1 in the plan).
+const LIFECYCLE_STATUSES = new Set([
+  'DRAFT',
+  'APPROVED',
+  'IN_DEVELOPMENT',
+  'VALIDATED',
+  'ACTIVE',
+  'DEPRECATED',
+]);
+
+interface TaskFolder {
+  definitionText?: string;
+  definition?: TaskDefinition;
+  manifestText?: string;
+  manifest?: TaskManifest;
+  issues: Issue[];
+}
+
+/** Reads a base-tier workspace: flat files in the Brain and the automations library. */
+export class BaseAdapter implements TierAdapter {
+  readonly #brain: string;
+  readonly #library: string;
+  readonly #logs: RunLogReader;
+  readonly #now: () => number;
+
+  constructor(
+    workspace: Pick<Workspace, 'brainPath' | 'libraryPath'>,
+    now: () => number = Date.now,
+  ) {
+    this.#brain = workspace.brainPath;
+    this.#library = workspace.libraryPath;
+    this.#logs = new RunLogReader(workspace.libraryPath);
+    this.#now = now;
+  }
+
+  async listTasks(): Promise<TaskList> {
+    const catalogText = await readText(path.join(this.#brain, CATALOG_FILE));
+    if (catalogText === undefined) throw new Error(`The task catalog is missing: ${CATALOG_FILE}`);
+    const catalog = parseCatalog(catalogText);
+
+    const [{ runs, issues: logIssues }, uncataloged] = await Promise.all([
+      this.#logs.read(this.#now()),
+      this.#findUncatalogedTasks(catalog.ids),
+    ]);
+    const runsByTask = Map.groupBy(runs, (run) => `${run.environment}/${run.taskId}`);
+    const runsOf = (id: string, environment: Environment) =>
+      runsByTask.get(`${environment}/${id}`) ?? [];
+
+    const tasks = await Promise.all([
+      ...[...catalog.entries].map(([id, entry]) =>
+        this.#readCatalogTask(id, entry, runsOf(id, entry.environment)),
+      ),
+      ...uncataloged.map(({ id, environment }) =>
+        this.#readUncatalogedTask(id, environment, runsOf(id, environment)),
+      ),
+    ]);
+    return { tasks, issues: [...catalog.issues, ...logIssues] };
+  }
+
+  async getTask(taskId: string): Promise<TaskDetail> {
+    const { tasks } = await this.listTasks();
+    const task = tasks.find(({ id }) => id === taskId);
+    if (!task) throw new Error(`Task not found: ${taskId}`);
+
+    const folder = resolveInside(this.#library, task.location);
+    if (!folder) return { ...task, folder: '', files: [] };
+    const [{ definitionText, manifestText, manifest }, automationDoc, files] = await Promise.all([
+      this.#readTaskFolder(folder, task.location),
+      readText(path.join(folder, 'automation-doc.md')),
+      listFilesBelow(folder),
+    ]);
+    return {
+      ...task,
+      folder,
+      files,
+      ...(definitionText !== undefined && { definition: definitionText }),
+      ...(automationDoc !== undefined && { automationDoc }),
+      ...(manifestText !== undefined && { manifestText }),
+      ...(manifest && { manifest }),
+    };
+  }
+
+  async listRuns({ taskId, environment, limit }: RunFilter = {}): Promise<RunRecord[]> {
+    const { runs } = await this.#logs.read(this.#now());
+    return runs
+      .filter(
+        (run) =>
+          (taskId === undefined || run.taskId === taskId) &&
+          (environment === undefined || run.environment === environment),
+      )
+      .slice(0, limit);
+  }
+
+  getRegistry(): Promise<Registry> {
+    return readRegistry(this.#brain);
+  }
+
+  watch(onChange: (kinds: ChangeKind[]) => void): () => Promise<void> {
+    return watchWorkspace(
+      this.#brain,
+      this.#library,
+      () => findLogFolders(this.#library),
+      onChange,
+    );
+  }
+
+  async #readCatalogTask(id: string, entry: CatalogEntry, runs: RunRecord[]): Promise<TaskSummary> {
+    const issues: Issue[] = [];
+    if (!LIFECYCLE_STATUSES.has(entry.status)) {
+      issues.push({
+        code: 'unknown-status',
+        message: `The catalog uses an unknown status: ${entry.status}`,
+        file: CATALOG_FILE,
+      });
+    }
+
+    const folder = resolveInside(this.#library, entry.location);
+    if (!folder) {
+      issues.push({
+        code: 'missing-folder',
+        message: `The catalog location is outside the automations library: ${entry.location}`,
+        file: CATALOG_FILE,
+      });
+    } else if (!(await isFolder(folder))) {
+      issues.push({
+        code: 'missing-folder',
+        message: `The task is in the catalog, but its folder doesn't exist: ${entry.location}`,
+        file: entry.location,
+      });
+    } else {
+      const files = await this.#readTaskFolder(folder, entry.location);
+      issues.push(
+        ...files.issues,
+        ...this.#checkDefinitionStatus(entry, files.definition),
+        ...(await this.#checkLibraries(entry, files.manifest)),
+      );
+    }
+
+    return {
+      id,
+      name: entry.name,
+      version: entry.version,
+      status: entry.status,
+      environment: entry.environment,
+      complexityTier: entry.complexity_tier,
+      owner: entry.owner,
+      trigger: entry.trigger,
+      businessGoal: entry.business_goal,
+      successMetric: entry.success_metric,
+      ...(entry.registered_at && { registeredAt: entry.registered_at }),
+      location: entry.location,
+      inCatalog: true,
+      ...summarizeRuns(runs),
+      issues,
+    };
+  }
+
+  /** Describes a task that only exists as a folder, using its own definition file. */
+  async #readUncatalogedTask(
+    id: string,
+    environment: Environment,
+    runs: RunRecord[],
+  ): Promise<TaskSummary> {
+    const location = `${ENVIRONMENT_FOLDERS[environment]}/${id}`;
+    const files = await this.#readTaskFolder(path.join(this.#library, location), location);
+    const field = (key: string) => files.definition?.fields.get(key) ?? '';
+    return {
+      id,
+      name: files.definition?.name ?? id,
+      version: field('VERSION'),
+      status: field('STATUS'),
+      environment,
+      complexityTier: field('COMPLEXITY_TIER'),
+      owner: field('OWNER'),
+      trigger: field('TRIGGER'),
+      businessGoal: field('BUSINESS_GOAL'),
+      successMetric: field('SUCCESS_METRIC'),
+      location,
+      inCatalog: false,
+      ...summarizeRuns(runs),
+      issues: [
+        {
+          code: 'not-in-catalog',
+          message: `The task has a folder, but it isn't in the catalog: ${location}`,
+          file: location,
+        },
+        ...files.issues,
+      ],
+    };
+  }
+
+  async #findUncatalogedTasks(catalogIds: Set<string>) {
+    const found = new Map<string, Environment>();
+    // Production is read last, so a task in both folders is listed once, as production.
+    for (const environment of ['test', 'production'] as const) {
+      const folder = path.join(this.#library, ENVIRONMENT_FOLDERS[environment]);
+      for (const entry of await listFolder(folder)) {
+        const isTask = entry.isDirectory() && !entry.name.startsWith('.');
+        if (isTask && !catalogIds.has(entry.name)) found.set(entry.name, environment);
+      }
+    }
+    return [...found].map(([id, environment]) => ({ id, environment }));
+  }
+
+  async #readTaskFolder(folder: string, location: string): Promise<TaskFolder> {
+    const result: TaskFolder = { issues: [] };
+    const read = async (name: string): Promise<string | undefined> => {
+      const file = `${location}/${name}`;
+      try {
+        const content = await readText(path.join(folder, name));
+        if (content === undefined) {
+          result.issues.push({ code: 'missing-file', message: `${name} is missing.`, file });
+        }
+        return content;
+      } catch (error) {
+        const message = `${name} can't be read: ${errorMessage(error)}`;
+        result.issues.push({ code: 'invalid-file', message, file });
+        return undefined;
+      }
+    };
+
+    const definitionText = await read('task-definition.md');
+    if (definitionText !== undefined) {
+      result.definitionText = definitionText;
+      result.definition = parseTaskDefinition(definitionText);
+    }
+    const manifestText = await read('manifest.yaml');
+    if (manifestText !== undefined) {
+      result.manifestText = manifestText;
+      try {
+        result.manifest = parseManifest(manifestText);
+      } catch (error) {
+        result.issues.push({
+          code: 'invalid-file',
+          message: `manifest.yaml can't be read: ${errorMessage(error)}`,
+          file: `${location}/manifest.yaml`,
+        });
+      }
+    }
+    return result;
+  }
+
+  #checkDefinitionStatus(entry: CatalogEntry, definition: TaskDefinition | undefined): Issue[] {
+    if (!definition) return [];
+    const status = definition.fields.get('STATUS');
+    if (status === entry.status) return [];
+    return [
+      {
+        code: 'status-mismatch',
+        message:
+          `The catalog says ${entry.status}, but task-definition.md says ${status ?? 'nothing'}. ` +
+          'Changing the status with register-task.js updates only the catalog, so ' +
+          'task-definition.md may be out of date.',
+        file: `${entry.location}/task-definition.md`,
+      },
+    ];
+  }
+
+  async #checkLibraries(entry: CatalogEntry, manifest: TaskManifest | undefined): Promise<Issue[]> {
+    const issues: Issue[] = [];
+    const file = `${entry.location}/manifest.yaml`;
+    const isProduction = entry.location.startsWith(`${ENVIRONMENT_FOLDERS.production}/`);
+    for (const { folder } of manifest?.sharedDependencies ?? []) {
+      const library = resolveInside(path.join(this.#library, 'shared'), folder);
+      if (!library || !(await isFolder(library))) {
+        const message = `The task uses a shared library that doesn't exist: ${folder}`;
+        issues.push({ code: 'missing-library', message, file });
+      } else if (isProduction && !PUBLISHED_LIBRARY.test(folder)) {
+        const message = `The task is in production, but uses an unpublished library: ${folder}`;
+        issues.push({ code: 'unpublished-library', message, file });
+      }
+    }
+    return issues;
+  }
+}
+
+/** Expects the newest run first. */
+function summarizeRuns(runs: RunRecord[]): Pick<TaskSummary, 'lastRun' | 'runCounts'> {
+  const count = (status: RunRecord['status']) => runs.filter((run) => run.status === status).length;
+  return {
+    ...(runs[0] && { lastRun: runs[0] }),
+    runCounts: { success: count('success'), failed: count('failed') },
+  };
+}

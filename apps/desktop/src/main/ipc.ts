@@ -1,9 +1,15 @@
 import type { AppConfigState, IpcArgs, IpcChannel, IpcResult } from '@gaf/console-core/ipc';
-import { app, ipcMain } from 'electron';
+import { findNode } from '@gaf/console-core';
+import { app, dialog, ipcMain } from 'electron';
 import { isSameOrigin } from './security';
+import type { WorkspaceService } from './workspace-service';
 
 /** Registers the handler for every channel in the IPC contract. */
-export function registerIpcHandlers(rendererUrl: string, config: AppConfigState): void {
+export function registerIpcHandlers(
+  rendererUrl: string,
+  config: AppConfigState,
+  workspaces: WorkspaceService,
+): void {
   function handle<C extends IpcChannel>(
     channel: C,
     handler: (...args: IpcArgs<C>) => IpcResult<C> | Promise<IpcResult<C>>,
@@ -25,4 +31,31 @@ export function registerIpcHandlers(rendererUrl: string, config: AppConfigState)
     platform: process.platform,
   }));
   handle('app:get-config', () => config);
+
+  handle('workspaces:get', () => workspaces.state);
+  handle('workspaces:choose-folder', async () => {
+    const { filePaths } = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+    return filePaths[0] ?? null;
+  });
+  handle('workspaces:add', (workspace) => workspaces.add(workspace));
+  handle('workspaces:remove', (id) => workspaces.remove(id));
+  handle('workspaces:activate', (id) => workspaces.activate(id));
+
+  handle('tasks:list', () => workspaces.adapter.listTasks());
+  handle('tasks:get', (taskId) => workspaces.adapter.getTask(taskId));
+  handle('runs:list', (filter) => workspaces.adapter.listRuns(filter));
+  handle('registry:get', () => workspaces.adapter.getRegistry());
+
+  const { settings } = workspaces;
+  handle('node:get', () => findNode({ savedPath: settings.settings.nodePath }));
+  handle('node:choose', async () => {
+    const { filePaths } = await dialog.showOpenDialog({
+      properties: ['openFile', 'showHiddenFiles'],
+    });
+    const chosen = filePaths[0];
+    const node = await findNode({ savedPath: chosen ?? settings.settings.nodePath });
+    // Remember the choice only if it works. Otherwise the result explains the problem.
+    if (chosen && node.source === 'saved') await settings.setNodePath(chosen);
+    return node;
+  });
 }

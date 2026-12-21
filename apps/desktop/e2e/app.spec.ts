@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import type { GafApi } from '@gaf/console-core/ipc';
+import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
@@ -48,9 +49,9 @@ test('keeps the UI isolated from Node and remote content', async () => {
   const globals = await page.evaluate(() => ({
     require: 'require' in window,
     process: 'process' in window,
-    api: Object.keys((window as unknown as { gaf: object }).gaf),
+    ipcRenderer: 'ipcRenderer' in (window as unknown as { gaf: object }).gaf,
   }));
-  expect(globals).toEqual({ require: false, process: false, api: ['getAppInfo', 'getConfig'] });
+  expect(globals).toEqual({ require: false, process: false, ipcRenderer: false });
 
   const inlineScriptRan = await page.evaluate(() => {
     const script = document.createElement('script');
@@ -78,4 +79,58 @@ test('starts read-only and switches to developer mode through the config file', 
   await writeFile(file, JSON.stringify({ mode: 'developer' }));
   await launch();
   await expect((await app.firstWindow()).getByText('Developer mode')).toBeVisible();
+});
+
+test('reads a workspace, reports changes, and remembers it after a restart', async () => {
+  const root = path.join(userData, 'sample');
+  await cp(path.resolve(import.meta.dirname, '../../../sample-workspace'), root, {
+    recursive: true,
+  });
+  const brainPath = path.join(root, 'gaf-core-knowledge');
+  const libraryPath = path.join(root, 'gaf-automations-library');
+  type AppWindow = { gaf: GafApi; changes: string[] };
+
+  let page = await app.firstWindow();
+  await page.waitForLoadState();
+  const summary = await page.evaluate(
+    async (workspace) => {
+      const { gaf } = window as unknown as AppWindow;
+      const errorWithoutWorkspace = await gaf.listTasks().catch(String);
+      await gaf.addWorkspace(workspace);
+      (window as unknown as AppWindow).changes = [];
+      gaf.onWorkspaceChanged((kinds) => (window as unknown as AppWindow).changes.push(...kinds));
+      const { tasks } = await gaf.listTasks();
+      return {
+        errorWithoutWorkspace,
+        tasks: tasks.length,
+        issues: tasks.flatMap((task) => task.issues).length,
+        runs: (await gaf.listRuns({ environment: 'test' })).length,
+        node: (await gaf.getNode()).supported,
+      };
+    },
+    { name: 'Sample', brainPath, libraryPath },
+  );
+  expect(summary.errorWithoutWorkspace).toContain('No workspace is open');
+  expect(summary).toMatchObject({
+    tasks: 10,
+    issues: 4,
+    runs: 6,
+    node: true,
+  });
+
+  await expect(async () => {
+    await appendFile(path.join(brainPath, 'task-registry/task-catalog.yaml'), '\n');
+    await page.waitForTimeout(400);
+    const changes = await page.evaluate(() => (window as unknown as AppWindow).changes);
+    expect(changes).toContain('tasks');
+  }).toPass({ timeout: 10_000 });
+
+  await app.close();
+  await launch();
+  page = await app.firstWindow();
+  await page.waitForLoadState();
+  const task = await page.evaluate(() =>
+    (window as unknown as AppWindow).gaf.getTask('daily-sales-summary'),
+  );
+  expect(task.name).toBe('Daily Sales Summary');
 });
