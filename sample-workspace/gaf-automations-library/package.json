@@ -1,0 +1,8 @@
+{
+  "name": "gaf-automations-library",
+  "version": "1.0.0",
+  "description": "Sample automations library",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0"
+}

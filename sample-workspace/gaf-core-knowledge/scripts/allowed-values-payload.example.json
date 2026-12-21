@@ -1,0 +1,38 @@
+{
+  "intro": "Canonical values for fields that agents or automations write. Automation run logs are file-based; see storage-registry/data-dictionary.yaml (file_log entities).",
+  "sections": [
+    {
+      "id": "task_definition_status",
+      "title": "Task definition STATUS (task-definition.md, task-catalog.yaml)",
+      "description": "Use one of these in the STATUS field of task-definition.md and task-catalog.yaml. The catalog tracks tasks through the lifecycle (DRAFT through DEPRECATED). Production deployments use STATUS=ACTIVE and environment=production.",
+      "values": [
+        { "value": "DRAFT", "meaning": "Requirements captured; not yet approved or implemented." },
+        { "value": "APPROVED", "meaning": "Requirements approved; ready for implementation." },
+        { "value": "IN_DEVELOPMENT", "meaning": "Implementation in progress (Phase 2)." },
+        { "value": "ACTIVE", "meaning": "Deployed to production; live and in use." },
+        { "value": "DEPRECATED", "meaning": "Retired or superseded; used when removing a task from active use." }
+      ]
+    },
+    {
+      "id": "automation_logs_status",
+      "title": "Automation logs STATUS (run / task log)",
+      "description": "Use one of these when writing run status to automation log files. Do not invent other status strings.",
+      "values": [
+        { "value": "running", "meaning": "Task has started and is in progress." },
+        { "value": "success", "meaning": "Task completed without error." },
+        { "value": "failed", "meaning": "Task ended with an error (see error_message)." }
+      ]
+    },
+    {
+      "id": "incident_severity",
+      "title": "Incident report SEVERITY (incident-report-template.md)",
+      "description": "Use one of these in the INCIDENT_METADATA section of an incident report.",
+      "values": [
+        { "value": "LOW", "meaning": "Minor issue; no immediate user impact." },
+        { "value": "MEDIUM", "meaning": "Noticeable impact; may need follow-up." },
+        { "value": "HIGH", "meaning": "Significant failure; requires prompt action." },
+        { "value": "CRITICAL", "meaning": "Major outage or data risk; immediate response." }
+      ]
+    }
+  ]
+}

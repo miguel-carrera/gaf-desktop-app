@@ -1,0 +1,6 @@
+{
+  "logsPath": {
+    "test": "logs/Test",
+    "production": "logs/Production"
+  }
+}

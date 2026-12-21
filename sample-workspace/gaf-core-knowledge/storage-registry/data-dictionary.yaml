@@ -1,0 +1,61 @@
+version: "1.0"
+description: Semantic layer for GAF storage entities. Use with storage-map.yaml; table DDL lives in schemas/db-tables.sql.
+last_updated: 2026-12-21T12:00:00.000Z
+entities:
+  - entity_id: automation_logs
+    kind: file_log
+    title: Automation logs
+    description: One JSON file per run, written by the log-writer library.
+    path_format: logs/{env}/{task_id}_{timestamp}_{status}.json (no status suffix until the run ends)
+    fields:
+      - name: agent_id
+        type: string
+        description: Who or what ran the task.
+      - name: task_name
+        type: string
+        description: Display name.
+      - name: task_id
+        type: string
+        description: Task identifier.
+      - name: status
+        type: string
+        description: running, success, or failed.
+      - name: created_at
+        type: ISO-8601
+        description: Start time.
+      - name: completed_at
+        type: ISO-8601
+        description: End time. Absent while running.
+      - name: error_message
+        type: string
+        description: Present when the run failed.
+  - entity_id: sales_files
+    kind: object_prefix
+    storage_id: local_files
+    title: Sales files
+    description: Daily sales exports as CSV.
+    path_pattern: work/{env}/input/{task_folder}/sales.csv
+  - entity_id: stock_files
+    kind: object_prefix
+    storage_id: local_files
+    title: Stock files
+    description: Current stock levels as CSV.
+    path_pattern: work/{env}/input/{task_folder}/stock.csv
+  - entity_id: order_files
+    kind: object_prefix
+    storage_id: local_files
+    title: Order files
+    description: Order, return, and invoice exports.
+    path_pattern: work/{env}/input/{task_folder}/
+  - entity_id: contact_files
+    kind: object_prefix
+    storage_id: local_files
+    title: Contact files
+    description: Supplier and customer contact exports.
+    path_pattern: work/{env}/input/{task_folder}/
+  - entity_id: report_files
+    kind: object_prefix
+    storage_id: local_files
+    title: Report files
+    description: Reports and other generated files.
+    path_pattern: work/{env}/output/{task_folder}/

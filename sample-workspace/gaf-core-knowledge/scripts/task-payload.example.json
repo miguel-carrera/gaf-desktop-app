@@ -1,0 +1,19 @@
+{
+  "task_id": "my-task",
+  "name": "My Task Display Name",
+  "version": "1.0.0",
+  "status": "DRAFT",
+  "complexity_tier": "MID_COMPLEX",
+  "owner": "Operations Team",
+  "trigger": "SCHEDULE",
+  "environment": "test",
+  "shared_dependencies": [
+    { "name": "google-drive-client", "folder": "clients/google-drive_v1.0.0" },
+    { "name": "log-writer", "folder": "clients/log-writer_v1.0.0" }
+  ],
+  "storage_dependencies": [
+    { "storage_id": "relational_db", "access": ["read", "write"] }
+  ],
+  "business_goal": "Short description of the business goal.",
+  "success_metric": "Measurable success criteria."
+}

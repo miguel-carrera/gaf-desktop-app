@@ -24,11 +24,12 @@ pnpm dev
 
 `pnpm check` runs everything CI runs: formatting, linting, type checks, unit tests, a build, and end-to-end tests.
 
-| Folder          | Contents                                                                  |
-| --------------- | ------------------------------------------------------------------------- |
-| `packages/core` | `@gaf/console-core`: GAF logic and the IPC contract. No Electron imports. |
-| `apps/desktop`  | Electron main process, preload, build config, and end-to-end tests        |
-| `apps/ui`       | React UI. It reaches the main process only through `window.gaf`.          |
+| Folder             | Contents                                                                  |
+| ------------------ | ------------------------------------------------------------------------- |
+| `packages/core`    | `@gaf/console-core`: GAF logic and the IPC contract. No Electron imports. |
+| `apps/desktop`     | Electron main process, preload, build config, and end-to-end tests        |
+| `apps/ui`          | React UI. It reaches the main process only through `window.gaf`.          |
+| `sample-workspace` | Example Brain and library for tests and demos                             |
 
 To add an IPC call, add its channel to `IpcContract` and its method to `GafApi` in `packages/core/src/ipc`, then implement it in `apps/desktop/src/main/ipc.ts` and `apps/desktop/src/preload/index.ts`.
 

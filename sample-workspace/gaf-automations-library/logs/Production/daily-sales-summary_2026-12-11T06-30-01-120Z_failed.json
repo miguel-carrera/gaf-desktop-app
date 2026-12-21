@@ -1,0 +1,9 @@
+{
+  "agent_id": "sample-runner",
+  "task_name": "Daily Sales Summary",
+  "task_id": "daily-sales-summary",
+  "status": "failed",
+  "created_at": "2026-12-11T06:30:01.120Z",
+  "error_message": "Input file not found: sales.csv",
+  "completed_at": "2026-12-11T06:30:16.120Z"
+}

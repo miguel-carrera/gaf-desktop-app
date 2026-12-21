@@ -1,0 +1,35 @@
+version: "1.1"
+environment: production
+description: Global registry of storage locations for the GAF ecosystem.
+storage_nodes:
+  relational_db:
+    alias: PrimarySQL
+    type: postgresql
+    access_method: SQL_CLIENT
+    purpose: Transactional records. (Automation logs are file-based; see data-dictionary.yaml file_log entities.)
+    host_env_var: DB_HOST
+    tables: []
+  object_store:
+    alias: MediaVault
+    type: s3_compatible
+    access_method: BOTO3
+    purpose: Raw PDFs, high-res images, and large CSV exports.
+    bucket_env_var: S3_BUCKET_NAME
+    region: us-east-1
+  vector_store:
+    alias: SemanticBrain
+    type: pinecone
+    access_method: VECTOR_API
+    purpose: Embeddings for RAG, documentation search, and product matching.
+    index_name: gaf-knowledge-base
+    dimension: 1536
+  cache_layer:
+    alias: FastState
+    type: redis
+    access_method: KEY_VALUE
+    purpose: Agent session memory and temporary processing locks.
+  local_files:
+    alias: LocalWorkFolder
+    type: local_filesystem
+    access_method: FILE_IO
+    purpose: Input and output files under work/ in the automations library.

@@ -1,0 +1,9 @@
+{
+  "agent_id": "sample-runner",
+  "task_name": "Invoice File Renamer",
+  "task_id": "invoice-file-renamer",
+  "status": "failed",
+  "created_at": "2026-12-17T15:30:00.000Z",
+  "error_message": "Input file not found: invoices.csv",
+  "completed_at": "2026-12-17T15:30:01.000Z"
+}

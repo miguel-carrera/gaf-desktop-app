@@ -1,0 +1,12 @@
+{
+  "storage_id": "relational_db",
+  "bump_version": true,
+  "node": {
+    "alias": "PrimarySQL",
+    "type": "postgresql",
+    "access_method": "SQL_CLIENT",
+    "purpose": "Transactional records.",
+    "host_env_var": "DB_HOST",
+    "tables": ["my_table"]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "agent_id": "sample-runner",
+  "task_name": "Weekly Returns Report",
+  "task_id": "weekly-returns-report",
+  "status": "failed",
+  "created_at": "2026-12-01T10:00:00.000Z",
+  "error_message": "Input file not found: returns.csv",
+  "completed_at": "2026-12-01T10:00:30.000Z"
+}

@@ -1,0 +1,10 @@
+{
+  "entity_id": "my_table",
+  "kind": "relational_table",
+  "storage_id": "relational_db",
+  "title": "My Table",
+  "description": "Optional description.",
+  "fields": [
+    { "name": "id", "type": "UUID", "description": "Primary key." }
+  ]
+}

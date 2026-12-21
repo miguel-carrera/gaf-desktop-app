@@ -1,0 +1,9 @@
+{
+  "agent_id": "sample-runner",
+  "task_name": "Daily Sales Summary",
+  "task_id": "daily-sales-summary",
+  "status": "failed",
+  "created_at": "2026-12-17T06:30:07.120Z",
+  "error_message": "Invalid number for product \"Pen\"",
+  "completed_at": "2026-12-17T06:30:23.120Z"
+}

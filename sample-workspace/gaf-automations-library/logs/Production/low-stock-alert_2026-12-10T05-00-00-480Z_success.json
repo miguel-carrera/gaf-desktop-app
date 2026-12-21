@@ -1,0 +1,8 @@
+{
+  "agent_id": "sample-runner",
+  "task_name": "Low Stock Alert",
+  "task_id": "low-stock-alert",
+  "status": "success",
+  "created_at": "2026-12-10T05:00:00.480Z",
+  "completed_at": "2026-12-10T05:00:04.480Z"
+}

@@ -1,0 +1,3 @@
+-- DDL for relational tables (governed file).
+-- Do not edit by hand. Update via node scripts/update-db-schema.js <payload.json>
+-- Keep in sync with storage-registry/data-dictionary.yaml (relational_table entities).

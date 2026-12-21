@@ -1,0 +1,20 @@
+task_id: customer-feedback-digest
+name: "Customer Feedback Digest"
+version: "1.0.0"
+effort_time: "3 hrs/week"
+
+storage_dependencies:
+  - storage_id: local_files
+    entities: [contact_files]
+    access: [read]
+  - storage_id: local_files
+    entities: [report_files]
+    access: [write]
+
+shared_dependencies:
+  - name: log-writer
+    folder: clients/log-writer_v1.0.0
+
+failure_protocol:
+  on_data_missing: "Log the run as failed; notify Customer Support."
+  on_system_failure: "Create an incident report; notify Customer Support."

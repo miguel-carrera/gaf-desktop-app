@@ -1,0 +1,8 @@
+{
+  "name": "core-knowledge-scripts",
+  "description": "Scripts for task registration, deployment, and library publishing",
+  "private": true,
+  "dependencies": {
+    "yaml": "^2.8.2"
+  }
+}

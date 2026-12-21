@@ -1,0 +1,193 @@
+version: "1.0"
+last_updated: 2026-12-21T12:00:00.000Z
+description: Global registry of automation tasks across lifecycle statuses. Register via register-task.js (DRAFT/IN_DEVELOPMENT in Test/). Production entries use STATUS=ACTIVE and environment=production after deploy-task.js.
+registered_tasks:
+  customer-feedback-digest:
+    task_id: customer-feedback-digest
+    name: Customer Feedback Digest
+    version: 1.0.0
+    status: DRAFT
+    complexity_tier: COMPLEX
+    owner: Customer Support
+    trigger: EVENT
+    environment: test
+    registered_at: 2026-12-18T09:00:00.000Z
+    location: Test/customer-feedback-digest
+    shared_dependencies:
+      - name: log-writer
+        folder: clients/log-writer_v1.0.0
+    storage_dependencies:
+      - storage_id: local_files
+        access:
+          - read
+          - write
+    business_goal: Group customer comments by theme so recurring problems are noticed sooner.
+    success_metric: Themes shared with the product team within 1 day
+  shipping-label-batch:
+    task_id: shipping-label-batch
+    name: Shipping Label Batch
+    version: 1.0.0
+    status: APPROVED
+    complexity_tier: SIMPLE
+    owner: Warehouse
+    trigger: MANUAL
+    environment: test
+    registered_at: 2026-12-14T09:00:00.000Z
+    location: Test/shipping-label-batch
+    shared_dependencies:
+      - name: log-writer
+        folder: clients/log-writer_v1.0.0
+    storage_dependencies:
+      - storage_id: local_files
+        access:
+          - read
+          - write
+    business_goal: Prepare all shipping labels for the day in one step.
+    success_metric: Label preparation takes under 5 minutes per day
+  invoice-file-renamer:
+    task_id: invoice-file-renamer
+    name: Invoice File Renamer
+    version: 1.0.0
+    status: IN_DEVELOPMENT
+    complexity_tier: SIMPLE
+    owner: Finance
+    trigger: MANUAL
+    environment: test
+    registered_at: 2026-12-08T09:00:00.000Z
+    location: Test/invoice-file-renamer
+    shared_dependencies:
+      - name: log-writer
+        folder: clients/log-writer_v1.0.0
+    storage_dependencies:
+      - storage_id: local_files
+        access:
+          - read
+          - write
+    business_goal: Give supplier invoices consistent file names so they are easy to find.
+    success_metric: 100% of invoices follow the naming rule
+  weekly-returns-report:
+    task_id: weekly-returns-report
+    name: Weekly Returns Report
+    version: 1.0.0
+    status: VALIDATED
+    complexity_tier: MID_COMPLEX
+    owner: Operations
+    trigger: SCHEDULE
+    environment: test
+    registered_at: 2026-11-24T09:00:00.000Z
+    location: Test/weekly-returns-report
+    shared_dependencies:
+      - name: log-writer
+        folder: clients/log-writer_v1.0.0
+    storage_dependencies:
+      - storage_id: local_files
+        access:
+          - read
+          - write
+    business_goal: Show which products are returned most, and why.
+    success_metric: Report ready by 09:00 every Monday
+  daily-sales-summary:
+    task_id: daily-sales-summary
+    name: Daily Sales Summary
+    version: 1.0.0
+    status: ACTIVE
+    complexity_tier: MID_COMPLEX
+    owner: Sales
+    trigger: SCHEDULE
+    environment: production
+    registered_at: 2026-10-05T09:00:00.000Z
+    location: Production/daily-sales-summary
+    shared_dependencies:
+      - name: log-writer
+        folder: clients/log-writer_v1.0.0
+    storage_dependencies:
+      - storage_id: local_files
+        access:
+          - read
+          - write
+    business_goal: Give the sales team yesterday's totals without manual spreadsheet work.
+    success_metric: Summary ready by 07:00 every day
+  legacy-order-export:
+    task_id: legacy-order-export
+    name: Legacy Order Export
+    version: 1.0.0
+    status: DEPRECATED
+    complexity_tier: SIMPLE
+    owner: Operations
+    trigger: SCHEDULE
+    environment: production
+    registered_at: 2026-06-15T09:00:00.000Z
+    location: Production/legacy-order-export
+    shared_dependencies:
+      - name: log-writer
+        folder: clients/log-writer_v1.0.0
+    storage_dependencies:
+      - storage_id: local_files
+        access:
+          - read
+          - write
+    business_goal: Export orders for the old accounting system.
+    success_metric: Export delivered every night
+  supplier-price-check:
+    task_id: supplier-price-check
+    name: Supplier Price Check
+    version: 1.0.0
+    status: APPROVED
+    complexity_tier: MID_COMPLEX
+    owner: Purchasing
+    trigger: SCHEDULE
+    environment: test
+    registered_at: 2026-12-11T09:00:00.000Z
+    location: Test/supplier-price-check
+    shared_dependencies:
+      - name: log-writer
+        folder: clients/log-writer_v1.0.0
+    storage_dependencies:
+      - storage_id: local_files
+        access:
+          - read
+          - write
+    business_goal: Spot supplier price increases before the next order.
+    success_metric: Price changes over 5% reported within 1 day
+  low-stock-alert:
+    task_id: low-stock-alert
+    name: Low Stock Alert
+    version: 1.0.0
+    status: ACTIVE
+    complexity_tier: SIMPLE
+    owner: Warehouse
+    trigger: SCHEDULE
+    environment: production
+    registered_at: 2026-10-20T09:00:00.000Z
+    location: Production/low-stock-alert
+    shared_dependencies:
+      - name: log-writer
+        folder: clients/log-writer_v1.0.0
+    storage_dependencies:
+      - storage_id: local_files
+        access:
+          - read
+          - write
+    business_goal: Warn the warehouse before a product runs out.
+    success_metric: No product runs out without a warning
+  newsletter-list-cleanup:
+    task_id: newsletter-list-cleanup
+    name: Newsletter List Cleanup
+    version: 1.0.0
+    status: IN_DEVELOPMENT
+    complexity_tier: SIMPLE
+    owner: Marketing
+    trigger: MANUAL
+    environment: test
+    registered_at: 2026-12-02T09:00:00.000Z
+    location: Test/newsletter-list-cleanup
+    shared_dependencies:
+      - name: log-writer
+        folder: clients/log-writer_v1.0.0
+    storage_dependencies:
+      - storage_id: local_files
+        access:
+          - read
+          - write
+    business_goal: Remove duplicate newsletter contacts.
+    success_metric: No duplicate addresses

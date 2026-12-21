@@ -1,0 +1,7 @@
+{
+  "agent_id": "sample-runner",
+  "task_name": "Daily Sales Summary",
+  "task_id": "daily-sales-summary",
+  "status": "running",
+  "created_at": "2026-12-21T11:55:00.000Z"
+}

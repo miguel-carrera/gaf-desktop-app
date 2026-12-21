@@ -1,0 +1,31 @@
+# EXAMPLE: Task manifest for an automation in the automations library
+# Copy and customize per task folder in Test/ or Production/ (paths relative to library root).
+# Location: Test/{task_id}/manifest.yaml or Production/{task_id}/manifest.yaml
+# storage_id values must match keys in storage-map.yaml.
+
+task_id: my-task
+name: "My Task Display Name"
+version: "1.0.0"
+effort_time: "30 min per run" # Estimated human time this task currently consumes
+
+# Storage nodes this automation reads from or writes to.
+# Look up each storage_id in storage-registry/storage-map.yaml for connection details.
+storage_dependencies:
+  - storage_id: relational_db
+    entities: [my_table]
+    access: [read, write]
+
+# Shared library clients this automation depends on.
+# Folder paths are relative to shared/ and must reference published versioned folders (_v<n.n.n>).
+shared_dependencies:
+  - name: google-drive-client
+    folder: clients/google-drive_v1.0.0
+  - name: log-writer
+    folder: clients/log-writer_v1.0.0
+
+# What to do when data is missing or the task fails (e.g. notify, fallback). Also document in automation doc FAILSAFE & ERROR HANDLING.
+failure_protocol:
+  on_data_missing: "Log to automation log file with status failed; notify #ops on Slack."
+  on_system_failure: "Create incident report; ping Task Owner."
+
+# Schema and semantics: see data-dictionary.yaml and schemas/ (add entities via Brain scripts).

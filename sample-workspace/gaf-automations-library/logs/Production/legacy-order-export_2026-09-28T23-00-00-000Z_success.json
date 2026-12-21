@@ -1,0 +1,8 @@
+{
+  "agent_id": "sample-runner",
+  "task_name": "Legacy Order Export",
+  "task_id": "legacy-order-export",
+  "status": "success",
+  "created_at": "2026-09-28T23:00:00.000Z",
+  "completed_at": "2026-09-28T23:00:31.000Z"
+}
