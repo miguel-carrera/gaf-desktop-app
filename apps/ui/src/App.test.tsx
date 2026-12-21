@@ -1,6 +1,7 @@
 import type {
   ChangeKind,
   Registry,
+  RunLink,
   RunRecord,
   TaskDetail,
   TaskSummary,
@@ -83,6 +84,7 @@ const detail = (id: string): TaskDetail => ({
   registeredAt: '2026-10-20',
   folder: `/shop/library/${id}`,
   files: ['run.js'],
+  runnableIn: ['test', 'production'],
   automationDoc:
     '---\nSTATUS: Active\n---\n# Guide title\n[Site](https://example.com)\n\n<script>x</script>',
   manifestText: 'task_id: x',
@@ -102,6 +104,7 @@ const registry: Registry = {
   issues: [],
 };
 
+let openRun: (link: RunLink) => void;
 let notify: (kinds: ChangeKind[]) => void;
 
 function renderApp(api: Partial<Window['gaf']> = {}) {
@@ -125,6 +128,13 @@ function renderApp(api: Partial<Window['gaf']> = {}) {
         ),
       ),
     getRegistry: () => Promise.resolve(registry),
+    getNode: () => Promise.resolve({ path: '/bin/node', version: '24.0.0', supported: true }),
+    getRunOutput: () => Promise.resolve({ text: 'Read 3 sales', truncated: false }),
+    onRunOutput: () => () => undefined,
+    onOpenRun: (callback) => {
+      openRun = callback;
+      return () => undefined;
+    },
     onWorkspaceChanged: (callback) => {
       notify = callback;
       return () => undefined;
@@ -149,7 +159,13 @@ const shownTasks = async () => {
   return rows.map((row) => row.querySelector('button')?.textContent);
 };
 
-afterEach(cleanup);
+// jsdom has no layout, so it doesn't implement scrolling.
+Element.prototype.scrollIntoView = vi.fn();
+
+afterEach(() => {
+  cleanup();
+  window.location.hash = '';
+});
 
 it('shows read-only users only production tasks', async () => {
   renderApp();
@@ -424,4 +440,79 @@ it('shows and searches the registry', async () => {
   expect(await screen.findByText('Nothing matches your search.')).toBeDefined();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
   expect(screen.getByText('Minor.')).toBeDefined();
+});
+
+it('runs a task, shows its output, and stops it', async () => {
+  let status: RunRecord['status'] = 'running';
+  let started = false;
+  const startRun = vi.fn(() => {
+    started = true;
+    return Promise.resolve('new');
+  });
+  const stopRun = vi.fn(() => {
+    status = 'interrupted';
+    return Promise.resolve(true);
+  });
+  const active = run('new', { consoleRunId: 'new', stoppedByUser: true });
+  delete active.durationMs;
+  renderApp({
+    ...developer,
+    startRun,
+    stopRun,
+    listRuns: () => Promise.resolve(started ? [{ ...active, status }] : []),
+  });
+  await press('Sales Summary');
+  // Starts in the task's own environment unless the user picks another one.
+  const environment = await screen.findByRole('combobox', { name: 'Run in' });
+  expect((environment as HTMLSelectElement).value).toBe('production');
+  fireEvent.change(environment, { target: { value: 'test' } });
+  await press('Run now');
+  expect((await screen.findByLabelText('Output')).textContent).toBe('Read 3 sales');
+  expect(startRun).toHaveBeenCalledWith('Sales Summary', 'test');
+
+  await press('Stop');
+  act(() => notify(['runs', 'tasks']));
+  expect(await screen.findByText('You stopped this run before it finished.')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+});
+
+it('explains why a task can’t start, and offers read-only users only production', async () => {
+  renderApp({ startRun: () => Promise.reject(new Error('Node is not installed.')) });
+  await press('Sales Summary');
+  await press('Run now');
+  expect((await screen.findByRole('alert')).textContent).toBe('Node is not installed.');
+  expect(screen.queryByRole('combobox', { name: 'Run in' })).toBeNull();
+});
+
+it('stays on the overview when the user cancels the start', async () => {
+  const startRun = vi.fn(() => Promise.resolve(null));
+  renderApp({ startRun });
+  await press('Sales Summary');
+  await press('Run now');
+  expect(await screen.findByRole('button', { name: 'Run now' })).toBeDefined();
+  expect(startRun).toHaveBeenCalledOnce();
+  expect(screen.getByText('Save time.')).toBeDefined();
+});
+
+it('opens the run of a notification', async () => {
+  window.location.hash = '#taskId=Sales+Summary&runId=c';
+  renderApp();
+  const day = await screen.findByRole('region', { name: 'March 4, 2020' });
+  expect(day.querySelector('details')?.open).toBe(true);
+
+  act(() => openRun({ taskId: 'Sales Summary', runId: 'a' }));
+  const today = await screen.findByRole('region', { name: 'Today' });
+  expect(today.querySelector('details')?.open).toBe(true);
+});
+
+it('helps when Node is missing', async () => {
+  renderApp({
+    getNode: () => Promise.resolve({ supported: false, problem: 'Node is not installed.' }),
+    chooseNode: () => Promise.resolve({ path: '/my/node', version: '22.0.0', supported: true }),
+  });
+  await press('Workspace: Shop');
+  expect((await screen.findByRole('alert')).textContent).toBe('Node is not installed.');
+  await press('Choose another Node');
+  expect(await screen.findByText('/my/node')).toBeDefined();
+  expect(screen.queryByRole('alert')).toBeNull();
 });

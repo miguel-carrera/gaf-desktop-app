@@ -1,4 +1,4 @@
-import { BaseAdapter, type SettingsStore } from '@gaf/console-core';
+import { BaseAdapter, type RunManager, type SettingsStore } from '@gaf/console-core';
 import type { ChangeKind, TierAdapter, Workspace, WorkspaceState } from '@gaf/console-core/ipc';
 
 /** Keeps one adapter open, for the active workspace, and watches its files. */
@@ -7,6 +7,7 @@ export class WorkspaceService {
 
   constructor(
     readonly settings: SettingsStore,
+    private readonly runs: RunManager,
     private readonly onChange: (kinds: ChangeKind[]) => void,
   ) {
     this.#openActive();
@@ -20,6 +21,12 @@ export class WorkspaceService {
   get adapter(): TierAdapter {
     if (!this.#open) throw new Error('No workspace is open.');
     return this.#open.adapter;
+  }
+
+  get active(): Workspace {
+    const { activeWorkspace } = this.settings;
+    if (!activeWorkspace) throw new Error('No workspace is open.');
+    return activeWorkspace;
   }
 
   async add(workspace: Omit<Workspace, 'id'>): Promise<WorkspaceState> {
@@ -43,7 +50,7 @@ export class WorkspaceService {
       void this.#open?.stopWatching();
       this.#open = undefined;
       if (active) {
-        const adapter = new BaseAdapter(active);
+        const adapter = new BaseAdapter(active, Date.now, () => this.runs.list(active.libraryPath));
         this.#open = { id: active.id, adapter, stopWatching: adapter.watch(this.onChange) };
       }
     }

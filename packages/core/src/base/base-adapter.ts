@@ -14,8 +14,10 @@ import type {
   Workspace,
 } from '../adapter/types';
 import { resolveInside } from '../paths';
+import { mergeRuns } from '../runs/merge';
+import type { ConsoleRun } from '../runs/run-manager';
 import { CATALOG_FILE, parseCatalog, type CatalogEntry } from './catalog';
-import { errorMessage, isFolder, listFilesBelow, listFolder, readText } from './files';
+import { errorMessage, isFile, isFolder, listFilesBelow, listFolder, readText } from './files';
 import { parseManifest, parseTaskDefinition, type TaskDefinition } from './task-files';
 import { readRegistry } from './registry';
 import { findLogFolders, RunLogReader } from './runs';
@@ -47,15 +49,19 @@ export class BaseAdapter implements TierAdapter {
   readonly #library: string;
   readonly #logs: RunLogReader;
   readonly #now: () => number;
+  readonly #consoleRuns: () => ConsoleRun[];
 
   constructor(
     workspace: Pick<Workspace, 'brainPath' | 'libraryPath'>,
     now: () => number = Date.now,
+    /** Runs that the app started in this library. */
+    consoleRuns: () => ConsoleRun[] = () => [],
   ) {
     this.#brain = workspace.brainPath;
     this.#library = workspace.libraryPath;
     this.#logs = new RunLogReader(workspace.libraryPath);
     this.#now = now;
+    this.#consoleRuns = consoleRuns;
   }
 
   async listTasks(): Promise<TaskList> {
@@ -64,7 +70,7 @@ export class BaseAdapter implements TierAdapter {
     const catalog = parseCatalog(catalogText);
 
     const [{ runs, issues: logIssues }, uncataloged] = await Promise.all([
-      this.#logs.read(this.#now()),
+      this.#readRuns(),
       this.#findUncatalogedTasks(catalog.ids),
     ]);
     const runsByTask = Map.groupBy(runs, (run) => `${run.environment}/${run.taskId}`);
@@ -88,16 +94,19 @@ export class BaseAdapter implements TierAdapter {
     if (!task) throw new Error(`Task not found: ${taskId}`);
 
     const folder = resolveInside(this.#library, task.location);
-    if (!folder) return { ...task, folder: '', files: [] };
-    const [{ definitionText, manifestText, manifest }, automationDoc, files] = await Promise.all([
-      this.#readTaskFolder(folder, task.location),
-      readText(path.join(folder, 'automation-doc.md')),
-      listFilesBelow(folder),
-    ]);
+    if (!folder) return { ...task, folder: '', files: [], runnableIn: [] };
+    const [{ definitionText, manifestText, manifest }, automationDoc, files, runnableIn] =
+      await Promise.all([
+        this.#readTaskFolder(folder, task.location),
+        readText(path.join(folder, 'automation-doc.md')),
+        listFilesBelow(folder),
+        this.#findRunnable(task),
+      ]);
     return {
       ...task,
       folder,
       files,
+      runnableIn,
       ...(definitionText !== undefined && { definition: definitionText }),
       ...(automationDoc !== undefined && { automationDoc }),
       ...(manifestText !== undefined && { manifestText }),
@@ -105,8 +114,21 @@ export class BaseAdapter implements TierAdapter {
     };
   }
 
+  async getRunFolder(task: TaskSummary, environment: Environment): Promise<string> {
+    if (task.status === 'DEPRECATED') throw new Error('This task is deprecated.');
+    const location =
+      task.environment === environment
+        ? task.location
+        : `${ENVIRONMENT_FOLDERS[environment]}/${task.id}`;
+    const folder = resolveInside(this.#library, location);
+    if (!folder || !(await isFile(path.join(folder, 'run.js')))) {
+      throw new Error(`The task has no run.js in ${location}.`);
+    }
+    return folder;
+  }
+
   async listRuns({ taskId, environment, limit }: RunFilter = {}): Promise<RunRecord[]> {
-    const { runs } = await this.#logs.read(this.#now());
+    const { runs } = await this.#readRuns();
     return runs
       .filter(
         (run) =>
@@ -127,6 +149,26 @@ export class BaseAdapter implements TierAdapter {
       () => findLogFolders(this.#library),
       onChange,
     );
+  }
+
+  async #readRuns() {
+    // Taken before the logs are read. The other way around, a run that ends in between would have
+    // an unfinished log but an ended process, and look interrupted.
+    const consoleRuns = this.#consoleRuns();
+    const { runs, issues } = await this.#logs.read(this.#now());
+    return { runs: mergeRuns(runs, consoleRuns), issues };
+  }
+
+  async #findRunnable(task: TaskSummary): Promise<Environment[]> {
+    const found = await Promise.all(
+      (['test', 'production'] as const).map((environment) =>
+        this.getRunFolder(task, environment).then(
+          () => [environment],
+          () => [],
+        ),
+      ),
+    );
+    return found.flat();
   }
 
   async #readCatalogTask(id: string, entry: CatalogEntry, runs: RunRecord[]): Promise<TaskSummary> {

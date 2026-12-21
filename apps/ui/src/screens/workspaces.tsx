@@ -2,7 +2,7 @@ import type { AppConfigState, Workspace, WorkspaceState } from '@gaf/console-cor
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { errorText } from '@/lib/format';
-import { useAppInfo, useWorkspaceAction } from '@/queries';
+import { useAppInfo, useChooseNode, useNode, useWorkspaceAction } from '@/queries';
 
 function FolderField({
   label,
@@ -91,6 +91,33 @@ function AddWorkspace({ onOpened }: { onOpened: () => void }) {
   );
 }
 
+/** Shows the Node that runs tasks, and helps if there is none. */
+function NodeSettings() {
+  const node = useNode();
+  const choose = useChooseNode();
+  if (!node.data) return null;
+  const { path, version, supported, problem } = node.data;
+  return (
+    <section aria-label="Node" className="space-y-2 rounded-lg border p-5 text-sm">
+      <h2 className="font-medium">Node</h2>
+      <p className="text-muted-foreground">
+        {supported
+          ? `Tasks run with Node ${version}, found at `
+          : 'Tasks need Node to run. Install it from nodejs.org, then restart this app. If it’s already installed, choose its program file.'}
+        {supported && <span className="break-all">{path}</span>}
+      </p>
+      {(choose.error || problem) && (
+        <p role="alert" className="text-destructive">
+          {choose.error ? errorText(choose.error) : problem}
+        </p>
+      )}
+      <Button variant="outline" size="sm" onClick={() => choose.mutate()}>
+        Choose another Node
+      </Button>
+    </section>
+  );
+}
+
 export function WorkspacesScreen({
   state,
   config,
@@ -162,6 +189,7 @@ export function WorkspacesScreen({
       )}
 
       <AddWorkspace onOpened={onOpened} />
+      <NodeSettings />
 
       <footer className="text-muted-foreground space-y-1 text-xs">
         <p>

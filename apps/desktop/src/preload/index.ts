@@ -28,6 +28,11 @@ const api: GafApi = {
   listTasks: () => invoke('tasks:list'),
   getTask: (taskId) => invoke('tasks:get', taskId),
   listRuns: (filter) => invoke('runs:list', filter),
+  startRun: (taskId, environment) => invoke('runs:start', taskId, environment),
+  stopRun: (runId) => invoke('runs:stop', runId),
+  getRunOutput: (runId) => invoke('runs:output', runId),
+  onRunOutput: (callback) => subscribe('run:output', callback),
+  onOpenRun: (callback) => subscribe('run:open', callback),
   getRegistry: () => invoke('registry:get'),
   onWorkspaceChanged: (callback) => subscribe('workspace:changed', callback),
 

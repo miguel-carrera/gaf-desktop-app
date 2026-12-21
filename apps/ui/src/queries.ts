@@ -36,6 +36,20 @@ export const useRuns = (workspaceId: string, filter: RunFilter = {}) =>
     refetchInterval: REFRESH_MS,
   });
 
+/** What a run printed. The "runs" key reloads it when the run ends. */
+export const useRunOutput = (runId: string) =>
+  useQuery({ queryKey: ['runs', 'output', runId], queryFn: () => window.gaf.getRunOutput(runId) });
+
+export const useNode = () => useQuery({ queryKey: ['node'], queryFn: () => window.gaf.getNode() });
+
+export function useChooseNode() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => window.gaf.chooseNode(),
+    onSuccess: (node) => client.setQueryData(['node'], node),
+  });
+}
+
 export const useRegistry = (workspaceId: string) =>
   useQuery({ queryKey: ['registry', workspaceId], queryFn: () => window.gaf.getRegistry() });
 
@@ -48,9 +62,16 @@ export function useWorkspaceAction<T>(action: (input: T) => Promise<WorkspaceSta
   });
 }
 
-/** Reloads data when the workspace's files change. */
+/** Reloads data when the workspace's files change, or when a run starts, ends, or prints. */
 export function useWorkspaceChanges() {
   const client = useQueryClient();
+  useEffect(
+    () =>
+      window.gaf.onRunOutput((runId) => {
+        void client.invalidateQueries({ queryKey: ['runs', 'output', runId] });
+      }),
+    [client],
+  );
   useEffect(
     () =>
       window.gaf.onWorkspaceChanged((kinds) => {

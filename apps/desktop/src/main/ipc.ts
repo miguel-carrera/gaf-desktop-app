@@ -2,6 +2,7 @@ import type { AppConfigState, IpcArgs, IpcChannel, IpcResult } from '@gaf/consol
 import { findNode } from '@gaf/console-core';
 import { app, dialog, ipcMain } from 'electron';
 import { isSameOrigin } from './security';
+import type { RunService } from './run-service';
 import type { WorkspaceService } from './workspace-service';
 
 /** Registers the handler for every channel in the IPC contract. */
@@ -9,6 +10,7 @@ export function registerIpcHandlers(
   rendererUrl: string,
   config: AppConfigState,
   workspaces: WorkspaceService,
+  runs: RunService,
 ): void {
   function handle<C extends IpcChannel>(
     channel: C,
@@ -44,6 +46,9 @@ export function registerIpcHandlers(
   handle('tasks:list', () => workspaces.adapter.listTasks());
   handle('tasks:get', (taskId) => workspaces.adapter.getTask(taskId));
   handle('runs:list', (filter) => workspaces.adapter.listRuns(filter));
+  handle('runs:start', (taskId, environment) => runs.start(taskId, environment));
+  handle('runs:stop', (runId) => runs.stop(runId));
+  handle('runs:output', (runId) => runs.manager.output(runId));
   handle('registry:get', () => workspaces.adapter.getRegistry());
 
   const { settings } = workspaces;

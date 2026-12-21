@@ -1,5 +1,5 @@
-import type { AppMode } from '@gaf/console-core/ipc';
-import { Activity, useState, type ReactNode } from 'react';
+import type { AppMode, RunLink } from '@gaf/console-core/ipc';
+import { Activity, useEffect, useState, type ReactNode } from 'react';
 import { Sidebar, type View } from '@/components/sidebar';
 import { Button } from '@/components/ui/button';
 import { errorText } from '@/lib/format';
@@ -10,6 +10,17 @@ import { RunsScreen } from '@/screens/runs';
 import { TaskDetailScreen } from '@/screens/task-detail';
 import { TasksScreen } from '@/screens/tasks';
 import { WorkspacesScreen } from '@/screens/workspaces';
+
+/** The task on screen, and the run to show first if the user came from one. */
+type OpenTask = Pick<RunLink, 'taskId'> & Partial<RunLink>;
+
+/** Reads the run that a notification opened this window for. */
+function initialTask(): OpenTask | undefined {
+  const link = new URLSearchParams(window.location.hash.slice(1));
+  const taskId = link.get('taskId');
+  const runId = link.get('runId');
+  return taskId && runId ? { taskId, runId } : undefined;
+}
 
 /** Keeps a screen's filters and scroll position while another screen is shown. */
 function Screen({ visible, children }: { visible: boolean; children: ReactNode }) {
@@ -24,17 +35,19 @@ function WorkspaceScreens({
   workspaceId,
   mode,
   view,
-  taskId,
+  task,
   onOpenTask,
+  onCloseTask,
 }: {
   workspaceId: string;
   mode: AppMode;
   view: View;
-  taskId: string | undefined;
-  onOpenTask: (taskId: string | undefined) => void;
+  task: OpenTask | undefined;
+  onOpenTask: (taskId: string, runId?: string) => void;
+  onCloseTask: () => void;
 }) {
   const shared = { workspaceId, mode, onOpenTask };
-  const isVisible = (target: View) => view === target && taskId === undefined;
+  const isVisible = (target: View) => view === target && !task;
   return (
     <>
       <Screen visible={isVisible('tasks')}>
@@ -53,13 +66,14 @@ function WorkspaceScreens({
           </Screen>
         </>
       )}
-      {taskId !== undefined && (
-        <Screen key={taskId} visible>
+      {task && (
+        <Screen key={`${task.taskId}/${task.runId}`} visible>
           <TaskDetailScreen
             workspaceId={workspaceId}
-            taskId={taskId}
+            taskId={task.taskId}
+            runId={task.runId}
             mode={mode}
-            onBack={() => onOpenTask(undefined)}
+            onBack={onCloseTask}
           />
         </Screen>
       )}
@@ -72,12 +86,13 @@ export function App() {
   const workspaces = useWorkspaces();
   const [view, setView] = useState<View>('tasks');
   // A task opens on top of the current screen, so Back returns to where the user was.
-  const [taskId, setTaskId] = useState<string>();
+  const [task, setTask] = useState(initialTask);
   useWorkspaceChanges();
+  useEffect(() => window.gaf.onOpenRun(setTask), []);
 
   const navigate = (target: View) => {
     setView(target);
-    setTaskId(undefined);
+    setTask(undefined);
   };
 
   const error = config.error ?? workspaces.error;
@@ -127,11 +142,12 @@ export function App() {
               workspaceId={active.id}
               mode={mode}
               view={view}
-              taskId={taskId}
-              onOpenTask={setTaskId}
+              task={task}
+              onOpenTask={(taskId, runId) => setTask({ taskId, ...(runId && { runId }) })}
+              onCloseTask={() => setTask(undefined)}
             />
           )}
-          {(!active || view === 'workspaces') && (
+          {(!active || (view === 'workspaces' && !task)) && (
             <Screen visible>
               <WorkspacesScreen
                 state={workspaces.data}

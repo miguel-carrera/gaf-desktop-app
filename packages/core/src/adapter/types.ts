@@ -35,9 +35,11 @@ export interface Issue {
 /**
  * How a run is shown. The framework only knows running, success, and failed. A log that says
  * "running" doesn't prove the run is alive, so it is shown as unconfirmed, and later as
- * possibly interrupted.
+ * possibly interrupted. For runs that the app started, it knows more: "running" means that the
+ * process is alive, and "interrupted" that it ended without a final status.
  */
-export type RunStatus = 'success' | 'failed' | 'unconfirmed' | 'possibly-interrupted';
+export type RunStatus =
+  'running' | 'success' | 'failed' | 'interrupted' | 'unconfirmed' | 'possibly-interrupted';
 
 export interface RunRecord {
   /** Unique within a workspace. */
@@ -51,8 +53,17 @@ export interface RunRecord {
   endedAt?: string;
   durationMs?: number;
   errorMessage?: string;
-  /** Full path of the log file. */
-  file: string;
+  /** Full path of the log file. Absent if the task didn't write one. */
+  file?: string;
+  /** Set if the app started this run, so its output is available. */
+  consoleRunId?: string;
+  stoppedByUser?: boolean;
+}
+
+/** What a run printed. If it was long, only the end is kept. */
+export interface RunOutput {
+  text: string;
+  truncated: boolean;
 }
 
 export interface RunFilter {
@@ -116,6 +127,8 @@ export interface TaskDetail extends TaskSummary {
   manifest?: TaskManifest;
   /** Files in the task folder, relative to it. */
   files: string[];
+  /** Environments in which the task can be started. Empty for a deprecated task. */
+  runnableIn: Environment[];
 }
 
 export interface Registry {
@@ -131,6 +144,8 @@ export type ChangeKind = 'tasks' | 'runs' | 'registry';
 export interface TierAdapter {
   listTasks(): Promise<TaskList>;
   getTask(taskId: string): Promise<TaskDetail>;
+  /** Returns the folder to start a task from. Throws if the task can't be run there. */
+  getRunFolder(task: TaskSummary, environment: Environment): Promise<string>;
   listRuns(filter?: RunFilter): Promise<RunRecord[]>;
   getRegistry(): Promise<Registry>;
   /** Calls `onChange` after files change. Returns a function that stops watching. */

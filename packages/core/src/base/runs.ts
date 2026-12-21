@@ -32,7 +32,7 @@ export interface LogFolder {
 }
 
 /** A log as stored, before deciding how to show an unfinished run. */
-interface StoredRun extends Omit<RunRecord, 'status'> {
+interface StoredRun extends Omit<RunRecord, 'status' | 'consoleRunId' | 'stoppedByUser'> {
   finalStatus?: 'success' | 'failed';
 }
 

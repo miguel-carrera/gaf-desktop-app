@@ -1,5 +1,13 @@
 import type { Issue, RunStatus } from '@gaf/console-core/ipc';
-import { Check, ChevronRight, CircleHelp, TriangleAlert, X } from 'lucide-react';
+import {
+  Check,
+  ChevronRight,
+  CircleHelp,
+  CircleSlash,
+  LoaderCircle,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { errorText, ISSUE_LABELS, RUN_STATUS_LABELS, valueLabel } from '@/lib/format';
@@ -9,6 +17,8 @@ export const fieldClass =
   'border-input bg-background focus-visible:ring-ring h-9 rounded-md border px-2 text-sm outline-none focus-visible:ring-2';
 
 const RUN_STATUS_STYLES = {
+  running: { Icon: LoaderCircle, color: 'animate-pulse motion-reduce:animate-none' },
+  interrupted: { Icon: CircleSlash, color: 'text-warning' },
   success: { Icon: Check, color: 'text-success' },
   failed: { Icon: X, color: 'text-destructive' },
   unconfirmed: { Icon: CircleHelp, color: 'text-warning' },

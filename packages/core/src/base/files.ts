@@ -26,6 +26,13 @@ export async function isFolder(folder: string): Promise<boolean> {
   );
 }
 
+export async function isFile(file: string): Promise<boolean> {
+  return stat(file).then(
+    (info) => info.isFile(),
+    () => false,
+  );
+}
+
 /** Lists a folder, or returns nothing if it doesn't exist. */
 export async function listFolder(folder: string): Promise<Dirent[]> {
   try {

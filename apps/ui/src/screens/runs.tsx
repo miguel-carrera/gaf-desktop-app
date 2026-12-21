@@ -12,7 +12,7 @@ export function RunsScreen({
 }: {
   workspaceId: string;
   mode: AppMode;
-  onOpenTask: (taskId: string) => void;
+  onOpenTask: (taskId: string, runId?: string) => void;
 }) {
   const isDeveloper = mode === 'developer';
   const query = useRuns(workspaceId, isDeveloper ? {} : { environment: 'production' });

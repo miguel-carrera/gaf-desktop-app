@@ -5,8 +5,10 @@
 
 import type {
   ChangeKind,
+  Environment,
   Registry,
   RunFilter,
+  RunOutput,
   RunRecord,
   TaskDetail,
   TaskList,
@@ -53,6 +55,12 @@ export interface NodeInfo {
   problem?: string;
 }
 
+/** A run to show on its task's page. */
+export interface RunLink {
+  taskId: string;
+  runId: string;
+}
+
 /** Every IPC channel, with its arguments and result. */
 export interface IpcContract {
   'app:get-info': { args: []; result: AppInfo };
@@ -65,6 +73,9 @@ export interface IpcContract {
   'tasks:list': { args: []; result: TaskList };
   'tasks:get': { args: [taskId: string]; result: TaskDetail };
   'runs:list': { args: [filter?: RunFilter]; result: RunRecord[] };
+  'runs:start': { args: [taskId: string, environment: Environment]; result: string | null };
+  'runs:stop': { args: [runId: string]; result: boolean };
+  'runs:output': { args: [runId: string]; result: RunOutput };
   'registry:get': { args: []; result: Registry };
   'node:get': { args: []; result: NodeInfo };
   'node:choose': { args: []; result: NodeInfo };
@@ -77,6 +88,10 @@ export type IpcResult<C extends IpcChannel> = IpcContract[C]['result'];
 /** Messages that the main process sends to the UI. */
 export interface IpcEvents {
   'workspace:changed': ChangeKind[];
+  /** The run that printed something. */
+  'run:output': string;
+  /** The user chose a notification about this run. */
+  'run:open': RunLink;
 }
 
 /** The API that the preload exposes to the UI as `window.gaf`. */
@@ -97,6 +112,17 @@ export interface GafApi {
   listTasks(): Promise<TaskList>;
   getTask(taskId: string): Promise<TaskDetail>;
   listRuns(filter?: RunFilter): Promise<RunRecord[]>;
+  /**
+   * Starts a task and returns the run's ID. If the task may already be running elsewhere, asks
+   * the user first, and returns null if they cancel.
+   */
+  startRun(taskId: string, environment: Environment): Promise<string | null>;
+  /** Stops a run that the app started. Returns false if the user decides to let it continue. */
+  stopRun(runId: string): Promise<boolean>;
+  /** Returns what a run has printed so far. Only for runs that the app started. */
+  getRunOutput(runId: string): Promise<RunOutput>;
+  onRunOutput(callback: (runId: string) => void): () => void;
+  onOpenRun(callback: (link: RunLink) => void): () => void;
   getRegistry(): Promise<Registry>;
   /** Calls back after the active workspace's files change. Returns a function that stops this. */
   onWorkspaceChanged(callback: (kinds: ChangeKind[]) => void): () => void;

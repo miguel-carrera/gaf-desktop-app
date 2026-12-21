@@ -33,6 +33,14 @@ pnpm dev
 
 To add an IPC call, add its channel to `IpcContract` and its method to `GafApi` in `packages/core/src/ipc`, then implement it in `apps/desktop/src/main/ipc.ts` and `apps/desktop/src/preload/index.ts`.
 
+## Running tasks
+
+The app runs a task with the user's own Node, in the task's folder. It keeps a record and the output of its last 500 runs in the `runs` folder of its data folder, and never changes the logs that tasks write.
+
+- Stopping a run also ends everything that the task started. On macOS and Linux, the task first gets five seconds to finish by itself. On Windows, it ends at once.
+- Closing the window doesn't stop running tasks. Quitting the app asks first.
+- A task gets the same environment variables as the app. An app opened from Finder or the Dock doesn't have the variables that are set in the shell's startup files.
+
 ## Modes
 
 The app reads `config.json` from its data folder when it starts. The Workspaces screen shows the full path. If the file doesn't exist, the app creates it in read-only mode.

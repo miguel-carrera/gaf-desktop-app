@@ -1,9 +1,11 @@
 import path from 'node:path';
-import { loadConfig, SettingsStore } from '@gaf/console-core';
-import type { IpcEvents } from '@gaf/console-core/ipc';
+import { loadConfig, RunManager, SettingsStore } from '@gaf/console-core';
+import type { ChangeKind, IpcEvents, RunLink } from '@gaf/console-core/ipc';
 import { app, BrowserWindow, session } from 'electron';
 import { registerAppScheme, serveApp } from './app-protocol';
+import { BackgroundMode } from './background';
 import { registerIpcHandlers } from './ipc';
+import { RunService } from './run-service';
 import { WorkspaceService } from './workspace-service';
 import { APP_URL, developmentCsp, isSameOrigin } from './security';
 
@@ -11,7 +13,7 @@ import { APP_URL, developmentCsp, isSameOrigin } from './security';
 const devServerUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'];
 const rendererUrl = devServerUrl ?? APP_URL;
 
-function createWindow(): void {
+function createWindow(link?: RunLink): void {
   const window = new BrowserWindow({
     title: 'GAF Console',
     width: 1200,
@@ -28,7 +30,27 @@ function createWindow(): void {
   });
 
   window.once('ready-to-show', () => window.show());
-  void window.loadURL(rendererUrl);
+  // The page reads the link when it starts; it can't receive messages before that.
+  const url = new URL(rendererUrl);
+  if (link) url.hash = new URLSearchParams({ ...link }).toString();
+  void window.loadURL(url.href);
+}
+
+function sendToUi<E extends keyof IpcEvents>(event: E, data: IpcEvents[E]): void {
+  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(event, data);
+}
+
+function showWindow(link?: RunLink): void {
+  const [window] = BrowserWindow.getAllWindows();
+  if (!window) return createWindow(link);
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
+function openRun(link: RunLink): void {
+  if (BrowserWindow.getAllWindows().length > 0) sendToUi('run:open', link);
+  showWindow(link);
 }
 
 function hardenSession(): void {
@@ -56,27 +78,43 @@ app.on('web-contents-created', (_event, contents) => {
   });
 });
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+app.setAppUserModelId('com.gitarius.gaf-console');
+
+// Two copies of the app wouldn't know about each other's runs, so a second one shows the first.
+const isFirstInstance = app.requestSingleInstanceLock();
+if (!isFirstInstance) app.quit();
 
 void app.whenReady().then(async () => {
+  if (!isFirstInstance) return;
   // Read once at startup: changing the mode takes effect after a restart.
   const userData = app.getPath('userData');
   const config = await loadConfig(path.join(userData, 'config.json'));
   const settings = await SettingsStore.open(path.join(userData, 'settings.json'));
-  const workspaces = new WorkspaceService(settings, (kinds) => {
-    for (const window of BrowserWindow.getAllWindows()) {
-      window.webContents.send('workspace:changed' satisfies keyof IpcEvents, kinds);
-    }
+
+  const notifyWorkspaceChanged = (kinds: ChangeKind[]) => sendToUi('workspace:changed', kinds);
+  const manager = await RunManager.open(path.join(userData, 'runs'), {
+    onOutput: (runId) => sendToUi('run:output', runId),
+    onChange: (run) => {
+      notifyWorkspaceChanged(['runs', 'tasks']);
+      background.update();
+      if (!run.isAlive) void runs.notifyIfFailed(run);
+    },
   });
+  const workspaces = new WorkspaceService(settings, manager, notifyWorkspaceChanged);
+  const runs = new RunService(manager, workspaces, config.mode, openRun);
+  const background = new BackgroundMode(manager, () => showWindow());
 
   hardenSession();
   serveApp(path.join(import.meta.dirname, '../renderer'));
-  registerIpcHandlers(rendererUrl, config, workspaces);
+  registerIpcHandlers(rendererUrl, config, workspaces, runs);
   createWindow();
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  app.on('activate', () => showWindow());
+  app.on('second-instance', () => showWindow());
+  app.on('browser-window-created', () => background.update());
+  // On Windows and Linux, closing the window quits the app unless a task is running.
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin' && manager.active.length === 0) app.quit();
+    else background.update();
   });
 });

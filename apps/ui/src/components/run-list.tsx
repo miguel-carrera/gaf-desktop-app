@@ -1,10 +1,13 @@
 import type { RunRecord } from '@gaf/console-core/ipc';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Empty, ExpandIcon, Facts, RunStatusLabel } from '@/components/common';
 import { Button } from '@/components/ui/button';
+import { RunControls } from '@/components/run-controls';
 import { clockTime, dayLabel, duration, fullTime, valueLabel } from '@/lib/format';
 
 const PAGE = 100;
+
+type OpenTask = (taskId: string, runId?: string) => void;
 
 const EXPLANATIONS: Partial<Record<RunRecord['status'], string>> = {
   unconfirmed: 'The run hasn’t recorded a result. It may still be running, or it may have stopped.',
@@ -12,18 +15,37 @@ const EXPLANATIONS: Partial<Record<RunRecord['status'], string>> = {
     'The run started more than 24 hours ago and never recorded a result, so it probably stopped.',
 };
 
+function explanation(run: RunRecord): string | undefined {
+  if (run.status !== 'interrupted') return EXPLANATIONS[run.status];
+  return run.stoppedByUser
+    ? 'You stopped this run before it finished.'
+    : 'The task ended without recording a result.';
+}
+
 function RunRow({
   run,
+  initiallyOpen,
   showEnvironment,
   onOpenTask,
 }: {
   run: RunRecord;
+  initiallyOpen: boolean;
   showEnvironment: boolean;
-  onOpenTask: ((taskId: string) => void) | undefined;
+  onOpenTask: OpenTask | undefined;
 }) {
+  const [isOpen, setIsOpen] = useState(initiallyOpen);
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (initiallyOpen) row.current?.scrollIntoView({ block: 'nearest' });
+  }, [initiallyOpen]);
+
   return (
-    <li className="border-t">
-      <details className="group">
+    <li ref={row} className="border-t">
+      <details
+        className="group"
+        open={isOpen}
+        onToggle={(event) => setIsOpen(event.currentTarget.open)}
+      >
         <summary className="hover:bg-accent/50 focus-visible:ring-ring grid cursor-pointer grid-cols-[4rem_minmax(0,1fr)_11rem_6rem_1rem] items-start gap-3 py-2.5 text-sm outline-none focus-visible:ring-2">
           <span className="tabular-nums">{clockTime(run.startedAt)}</span>
           <span className="min-w-0">
@@ -41,12 +63,17 @@ function RunRow({
           </span>
           <RunStatusLabel status={run.status} />
           <span className="text-muted-foreground text-xs leading-5">
-            {run.durationMs === undefined ? 'No end time' : duration(run.durationMs)}
+            {run.durationMs !== undefined
+              ? duration(run.durationMs)
+              : run.status === 'running'
+                ? 'In progress'
+                : 'No end time'}
           </span>
           <ExpandIcon />
         </summary>
         <div className="space-y-3 pb-4 pl-[4.75rem]">
-          {EXPLANATIONS[run.status] && <p className="text-sm">{EXPLANATIONS[run.status]}</p>}
+          {explanation(run) && <p className="text-sm">{explanation(run)}</p>}
+          {isOpen && run.consoleRunId && <RunControls run={run} runId={run.consoleRunId} />}
           <Facts
             items={[
               ['Error', run.errorMessage],
@@ -54,11 +81,11 @@ function RunRow({
               ['Ended', run.endedAt && fullTime(run.endedAt)],
               ['Environment', valueLabel(run.environment)],
               ['Started by', run.agentId],
-              ['Log file', <span className="text-xs break-all">{run.file}</span>],
+              ['Log file', run.file && <span className="text-xs break-all">{run.file}</span>],
             ]}
           />
           {onOpenTask && (
-            <Button variant="outline" size="sm" onClick={() => onOpenTask(run.taskId)}>
+            <Button variant="outline" size="sm" onClick={() => onOpenTask(run.taskId, run.id)}>
               Open task
             </Button>
           )}
@@ -74,6 +101,7 @@ export function RunList({
   now,
   empty,
   showEnvironment,
+  openRunId,
   onOpenTask,
 }: {
   runs: RunRecord[];
@@ -81,7 +109,9 @@ export function RunList({
   empty: string;
   showEnvironment: boolean;
   /** Set when the list covers several tasks: shows task names and a way to open them. */
-  onOpenTask?: (taskId: string) => void;
+  onOpenTask?: OpenTask;
+  /** The run to show expanded. */
+  openRunId?: string | undefined;
 }) {
   const [limit, setLimit] = useState(PAGE);
   if (runs.length === 0) return <Empty>{empty}</Empty>;
@@ -95,8 +125,10 @@ export function RunList({
           <ul>
             {dayRuns.map((run) => (
               <RunRow
-                key={run.id}
+                // A run that is chosen after it was listed is shown again, now expanded.
+                key={run.id === openRunId ? `open/${run.id}` : run.id}
                 run={run}
+                initiallyOpen={run.id === openRunId}
                 showEnvironment={showEnvironment}
                 onOpenTask={onOpenTask}
               />

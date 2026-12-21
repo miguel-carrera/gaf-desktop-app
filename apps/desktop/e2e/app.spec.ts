@@ -177,3 +177,91 @@ test('reads a workspace, reports changes, and remembers it after a restart', asy
   );
   expect(task.name).toBe('Daily Sales Summary');
 });
+
+test('runs and stops tasks, in the background too', async () => {
+  const root = path.join(userData, 'sample');
+  await cp(path.resolve(import.meta.dirname, '../../../sample-workspace'), root, {
+    recursive: true,
+  });
+  await app.close();
+  await writeFile(path.join(userData, 'config.json'), JSON.stringify({ mode: 'developer' }));
+  await launch();
+
+  // Stands in for the system's dialogs and notifications, which tests can't see.
+  await app.evaluate(({ dialog, Notification }) => {
+    const seen = { questions: [] as string[], notifications: [] as Electron.Notification[] };
+    Object.assign(globalThis, { seen, answer: 0 });
+    dialog.showMessageBox = ((options: Electron.MessageBoxOptions) => {
+      seen.questions.push(options.message);
+      const response = (globalThis as unknown as { answer: number }).answer;
+      return Promise.resolve({ response, checkboxChecked: false });
+    }) as typeof dialog.showMessageBox;
+    Notification.prototype.show = function (this: Electron.Notification) {
+      seen.notifications.push(this);
+    };
+  });
+  type Seen = { questions: string[]; notifications: Electron.Notification[] };
+  const questions = () =>
+    app.evaluate(() => (globalThis as unknown as { seen: Seen }).seen.questions);
+  const answer = (response: number) =>
+    app.evaluate((_, value) => void Object.assign(globalThis, { answer: value }), response);
+
+  let page = await app.firstWindow();
+  await page.waitForLoadState();
+  await page.evaluate(
+    (workspace) => (window as unknown as { gaf: GafApi }).gaf.addWorkspace(workspace),
+    {
+      name: 'Sample',
+      brainPath: path.join(root, 'gaf-core-knowledge'),
+      libraryPath: path.join(root, 'gaf-automations-library'),
+    },
+  );
+  await page.reload();
+
+  // Its last log has no result, so the app asks first.
+  await page.getByRole('button', { name: 'Daily Sales Summary' }).click();
+  await answer(1);
+  await page.getByRole('button', { name: 'Run now' }).click();
+  await expect.poll(questions).toEqual(['Daily Sales Summary may already be running']);
+  await answer(0);
+  await page.getByRole('button', { name: 'Run now' }).click();
+  await expect(page.getByLabel('Output')).toContainText('Finished');
+  await expect(page.locator('details[open]').getByText('Succeeded')).toBeVisible();
+
+  // A failure sends a notification that leads to the run.
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await page.getByRole('button', { name: 'Invoice File Renamer' }).click();
+  await page.getByRole('button', { name: 'Run now' }).click();
+  await expect(page.getByLabel('Output')).toContainText('Failed: Input file not found');
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  const notifications = () =>
+    app.evaluate(() =>
+      (globalThis as unknown as { seen: Seen }).seen.notifications.map(({ title }) => title),
+    );
+  await expect.poll(notifications).toEqual(['Invoice File Renamer failed']);
+  await app.evaluate(() => {
+    (globalThis as unknown as { seen: Seen }).seen.notifications[0]?.emit('click');
+  });
+  await expect(page.getByLabel('Output')).toContainText('Failed: Input file not found');
+
+  // A run survives closing the window, and can be stopped from a new one.
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await page.getByRole('button', { name: 'Weekly Returns Report' }).click();
+  await page.getByRole('button', { name: 'Run now' }).click();
+  await expect(page.getByLabel('Output')).toContainText('Starting');
+  await page.close();
+  const reopened = app.waitForEvent('window');
+  await app.evaluate(({ app }) => void app.emit('activate'));
+  page = await reopened;
+  await page.getByRole('button', { name: 'Runs' }).click();
+  await expect(page.getByText('In progress')).toBeVisible();
+  await page.getByText('In progress').click();
+
+  // Quitting asks first, and Cancel keeps the task running.
+  await answer(1);
+  await app.evaluate(({ app }) => app.quit());
+  await expect.poll(questions).toContain('Stop running tasks and quit?');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByText('You stopped this run before it finished.')).toBeVisible();
+  await expect.poll(notifications).toHaveLength(1);
+});

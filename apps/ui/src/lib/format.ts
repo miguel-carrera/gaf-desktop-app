@@ -11,8 +11,10 @@ export const LIFECYCLE = [
 ];
 
 export const RUN_STATUS_LABELS: Record<RunStatus, string> = {
+  running: 'Running',
   success: 'Succeeded',
   failed: 'Failed',
+  interrupted: 'Interrupted',
   unconfirmed: 'Unconfirmed',
   'possibly-interrupted': 'Possibly interrupted',
 };
