@@ -8,6 +8,7 @@ function invoke<C extends IpcChannel>(channel: C, ...args: IpcArgs<C>): Promise<
 // Expose named methods only, never ipcRenderer itself.
 const api: GafApi = {
   getAppInfo: () => invoke('app:get-info'),
+  getConfig: () => invoke('app:get-config'),
 };
 
 contextBridge.exposeInMainWorld('gaf', api);

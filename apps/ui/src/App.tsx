@@ -4,12 +4,34 @@ import { Button } from '@/components/ui/button';
 export function App() {
   const appInfo = useQuery({ queryKey: ['app-info'], queryFn: () => window.gaf.getAppInfo() });
 
+  const config = useQuery({ queryKey: ['config'], queryFn: () => window.gaf.getConfig() });
+
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
       <div className="space-y-2 text-center">
         <h1 className="text-2xl font-semibold tracking-tight">GAF Console</h1>
         <p className="text-muted-foreground text-sm">No workspace is open.</p>
       </div>
+
+      {config.isSuccess && (
+        <section aria-label="Mode" className="max-w-lg space-y-1 text-center text-sm">
+          <p className="font-medium">
+            {config.data.mode === 'developer' ? 'Developer mode' : 'Read-only mode'}
+          </p>
+          <p className="text-muted-foreground">
+            {config.data.mode === 'developer'
+              ? 'You can view, run, create, and change tasks.'
+              : 'You can view and run tasks.'}
+          </p>
+          {config.data.problem && (
+            <p role="alert" className="text-destructive whitespace-pre-line">
+              The config file has a problem, so the app is using read-only mode.{'\n'}
+              {config.data.problem}
+            </p>
+          )}
+          <p className="text-muted-foreground text-xs break-all">{config.data.file}</p>
+        </section>
+      )}
 
       {appInfo.isPending && <p role="status">Connecting to the app…</p>}
 

@@ -33,6 +33,23 @@ pnpm dev
 
 To add an IPC call, add its channel to `IpcContract` and its method to `GafApi` in `packages/core/src/ipc`, then implement it in `apps/desktop/src/main/ipc.ts` and `apps/desktop/src/preload/index.ts`.
 
+## Modes
+
+The app reads `config.json` from its data folder when it starts. The app window shows the full path. If the file doesn't exist, the app creates it in read-only mode.
+
+```json
+{ "mode": "readonly" }
+```
+
+| Mode        | What the user can do                  |
+| ----------- | ------------------------------------- |
+| `readonly`  | View everything and run tasks         |
+| `developer` | Also create, change, and deploy tasks |
+
+The mode can only be changed in this file, not in the app. It is meant to be set when the app is installed: put the file in place before the first start for users who need developer mode. Restart the app after changing the file. If the file has a mistake, the app uses read-only mode and shows the problem.
+
+The mode prevents accidental changes. It is not access control: anyone who can edit the file can change the mode.
+
 ## Related repositories
 
 - `gaf-core-knowledge`: the Brain (framework spec, registries, and operational scripts)

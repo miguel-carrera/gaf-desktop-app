@@ -1,9 +1,9 @@
-import type { IpcArgs, IpcChannel, IpcResult } from '@gaf/console-core/ipc';
+import type { AppConfigState, IpcArgs, IpcChannel, IpcResult } from '@gaf/console-core/ipc';
 import { app, ipcMain } from 'electron';
 import { isSameOrigin } from './security';
 
 /** Registers the handler for every channel in the IPC contract. */
-export function registerIpcHandlers(rendererUrl: string): void {
+export function registerIpcHandlers(rendererUrl: string, config: AppConfigState): void {
   function handle<C extends IpcChannel>(
     channel: C,
     handler: (...args: IpcArgs<C>) => IpcResult<C> | Promise<IpcResult<C>>,
@@ -24,4 +24,5 @@ export function registerIpcHandlers(rendererUrl: string): void {
     nodeVersion: process.versions.node,
     platform: process.platform,
   }));
+  handle('app:get-config', () => config);
 }

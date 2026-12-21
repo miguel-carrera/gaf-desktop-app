@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { loadConfig } from '@gaf/console-core';
 import { app, BrowserWindow, session } from 'electron';
 import { registerAppScheme, serveApp } from './app-protocol';
 import { registerIpcHandlers } from './ipc';
@@ -57,10 +58,13 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
+  // Read once at startup: changing the mode takes effect after a restart.
+  const config = await loadConfig(path.join(app.getPath('userData'), 'config.json'));
+
   hardenSession();
   serveApp(path.join(import.meta.dirname, '../renderer'));
-  registerIpcHandlers(rendererUrl);
+  registerIpcHandlers(rendererUrl, config);
   createWindow();
 
   app.on('activate', () => {
