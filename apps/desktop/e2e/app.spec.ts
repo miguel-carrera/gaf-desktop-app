@@ -36,10 +36,41 @@ test.afterEach(async () => {
 
 test('opens the window and completes an IPC round trip', async () => {
   const page = await app.firstWindow();
-  const electronVersion = await app.evaluate(() => process.versions.electron);
+  const version = await app.evaluate(({ app }) => app.getVersion());
 
-  await expect(page.getByRole('heading', { name: 'GAF Console' })).toBeVisible();
-  await expect(page.getByTestId('electron-version')).toHaveText(electronVersion);
+  await expect(page.getByRole('heading', { name: 'Welcome to GAF Console' })).toBeVisible();
+  await expect(page.getByText(`Version ${version}`)).toBeVisible();
+});
+
+test('adds a workspace and lists its tasks for each mode', async () => {
+  const sample = path.resolve(import.meta.dirname, '../../../sample-workspace');
+  // Stands in for the user in the system's folder picker, which tests can't operate.
+  await app.evaluate(
+    ({ dialog }, folders) => {
+      dialog.showOpenDialog = () =>
+        Promise.resolve({ canceled: false, filePaths: [folders.shift() ?? ''] });
+    },
+    [path.join(sample, 'gaf-core-knowledge'), path.join(sample, 'gaf-automations-library')],
+  );
+
+  let page = await app.firstWindow();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Sample shop');
+  await page.getByRole('button', { name: 'Choose folder' }).first().click();
+  await expect(page.getByText(path.join(sample, 'gaf-core-knowledge'))).toBeVisible();
+  await page.getByRole('button', { name: 'Choose folder' }).last().click();
+  await expect(page.getByText(path.join(sample, 'gaf-automations-library'))).toBeVisible();
+  await page.getByRole('button', { name: 'Add workspace' }).click();
+
+  const rows = page.locator('tbody tr');
+  await expect(rows).toHaveText([/Daily Sales Summary/, /Legacy Order Export/, /Low Stock Alert/]);
+
+  await app.close();
+  await writeFile(path.join(userData, 'config.json'), JSON.stringify({ mode: 'developer' }));
+  await launch();
+  page = await app.firstWindow();
+  await expect(page.locator('tbody tr')).toHaveCount(10);
+  await page.getByRole('button', { name: 'Show details' }).click();
+  await expect(page.locator('tbody tr')).toHaveCount(4);
 });
 
 test('keeps the UI isolated from Node and remote content', async () => {

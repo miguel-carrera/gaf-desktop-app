@@ -24,8 +24,8 @@ export interface AppInfo {
 
 /**
  * What the user can do:
- * - readonly: view everything and run tasks
- * - developer: also create, change, and deploy tasks
+ * - readonly: view production tasks and run them
+ * - developer: view everything, and create, change, and deploy tasks
  */
 export type AppMode = 'readonly' | 'developer';
 

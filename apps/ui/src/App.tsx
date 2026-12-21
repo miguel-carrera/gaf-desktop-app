@@ -1,61 +1,67 @@
-import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Sidebar, type View } from '@/components/sidebar';
 import { Button } from '@/components/ui/button';
+import { errorText } from '@/lib/format';
+import { useConfig, useWorkspaceChanges, useWorkspaces } from '@/queries';
+import { TasksScreen } from '@/screens/tasks';
+import { WorkspacesScreen } from '@/screens/workspaces';
 
 export function App() {
-  const appInfo = useQuery({ queryKey: ['app-info'], queryFn: () => window.gaf.getAppInfo() });
+  const config = useConfig();
+  const workspaces = useWorkspaces();
+  const [view, setView] = useState<View>('tasks');
+  useWorkspaceChanges();
 
-  const config = useQuery({ queryKey: ['config'], queryFn: () => window.gaf.getConfig() });
+  const error = config.error ?? workspaces.error;
+  if (error) {
+    return (
+      <main
+        role="alert"
+        className="flex h-screen flex-col items-center justify-center gap-3 text-sm"
+      >
+        <p>The app didn’t respond: {errorText(error)}</p>
+        <Button
+          variant="outline"
+          onClick={() => {
+            void config.refetch();
+            void workspaces.refetch();
+          }}
+        >
+          Try again
+        </Button>
+      </main>
+    );
+  }
+  if (!config.data || !workspaces.data) return <p role="status">Starting…</p>;
+
+  const { mode, problem } = config.data;
+  const active = workspaces.data.workspaces.find(
+    ({ id }) => id === workspaces.data.activeWorkspaceId,
+  );
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
-      <div className="space-y-2 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">GAF Console</h1>
-        <p className="text-muted-foreground text-sm">No workspace is open.</p>
-      </div>
-
-      {config.isSuccess && (
-        <section aria-label="Mode" className="max-w-lg space-y-1 text-center text-sm">
-          <p className="font-medium">
-            {config.data.mode === 'developer' ? 'Developer mode' : 'Read-only mode'}
+    <div className="flex h-screen">
+      {active && <Sidebar workspace={active} mode={mode} view={view} onNavigate={setView} />}
+      <main className="min-w-0 flex-1 space-y-4 overflow-y-auto p-6">
+        {problem && (
+          <p
+            role="alert"
+            className="text-destructive rounded-md border px-3 py-2 text-sm whitespace-pre-line"
+          >
+            The config file has a problem, so the app is using read-only mode.{'\n'}
+            {problem}
           </p>
-          <p className="text-muted-foreground">
-            {config.data.mode === 'developer'
-              ? 'You can view, run, create, and change tasks.'
-              : 'You can view and run tasks.'}
-          </p>
-          {config.data.problem && (
-            <p role="alert" className="text-destructive whitespace-pre-line">
-              The config file has a problem, so the app is using read-only mode.{'\n'}
-              {config.data.problem}
-            </p>
-          )}
-          <p className="text-muted-foreground text-xs break-all">{config.data.file}</p>
-        </section>
-      )}
-
-      {appInfo.isPending && <p role="status">Connecting to the app…</p>}
-
-      {appInfo.isError && (
-        <div role="alert" className="flex flex-col items-center gap-3 text-sm">
-          <p>The app didn’t respond: {appInfo.error.message}</p>
-          <Button variant="outline" onClick={() => void appInfo.refetch()}>
-            Try again
-          </Button>
-        </div>
-      )}
-
-      {appInfo.isSuccess && (
-        <dl className="text-muted-foreground grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-          <dt className="text-right">Console</dt>
-          <dd>{appInfo.data.appVersion}</dd>
-          <dt className="text-right">Electron</dt>
-          <dd data-testid="electron-version">{appInfo.data.electronVersion}</dd>
-          <dt className="text-right">Node</dt>
-          <dd>{appInfo.data.nodeVersion}</dd>
-          <dt className="text-right">Platform</dt>
-          <dd>{appInfo.data.platform}</dd>
-        </dl>
-      )}
-    </main>
+        )}
+        {active && view === 'tasks' ? (
+          <TasksScreen key={active.id} workspaceId={active.id} mode={mode} />
+        ) : (
+          <WorkspacesScreen
+            state={workspaces.data}
+            config={config.data}
+            onOpened={() => setView('tasks')}
+          />
+        )}
+      </main>
+    </div>
   );
 }
