@@ -1,7 +1,9 @@
 {
   "name": "@gaf/desktop",
   "productName": "GAF Console",
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "Create, govern, and monitor GAF automations",
+  "author": "Miguel Carrera",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -10,6 +12,7 @@
     "dev": "electron-vite dev --watch",
     "build": "electron-vite build",
     "start": "electron-vite preview",
+    "package": "electron-vite build && electron-builder --publish never",
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "test:e2e": "playwright test"
@@ -22,6 +25,7 @@
     "@types/node": "^24.19.5",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",

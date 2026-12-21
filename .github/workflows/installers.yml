@@ -1,0 +1,83 @@
+name: Installers
+
+# Builds unsigned installers for testing. Download them from the run's page, under Artifacts.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/installers.yml
+      - apps/desktop/build/**
+      - apps/desktop/electron-builder.yml
+      - apps/desktop/package.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm package
+
+      - name: Test the disk image
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" release/*-mac-arm64.dmg
+          cp -R "$RUNNER_TEMP/image/GAF Console.app" "$RUNNER_TEMP/"
+          codesign --verify --deep --strict "$RUNNER_TEMP/GAF Console.app"
+          node e2e/packaged.ts "$RUNNER_TEMP/GAF Console.app/Contents/MacOS/GAF Console"
+
+      - name: Test the installer
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          $installer = (Get-Item release/*-win-x64.exe).FullName
+          $config = "$env:APPDATA\GAF Console\config.json"
+          $program = "$env:LOCALAPPDATA\Programs\GAF Console\GAF Console.exe"
+          function Get-Mode { (Get-Content $config -Raw | ConvertFrom-Json).mode }
+
+          Start-Process $installer '/S' -Wait
+          if ((Get-Mode) -ne 'readonly') { throw 'A silent install must use read-only mode.' }
+
+          Remove-Item $config
+          Start-Process $installer '/S', '/MODE=developer' -Wait
+          if ((Get-Mode) -ne 'developer') { throw 'The installer ignored /MODE.' }
+
+          Start-Process $installer '/S', '/MODE=readonly' -Wait
+          if ((Get-Mode) -ne 'developer') { throw 'Reinstalling changed the mode.' }
+
+          node e2e/packaged.ts $program
+          if ($LASTEXITCODE -ne 0) { throw 'The installed app does not work.' }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ runner.os }}
+          path: |
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.exe
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,57 @@
+appId: com.gitarius.gaf-console
+productName: GAF Console
+copyright: Copyright 2026 Miguel Carrera
+
+directories:
+  output: release
+# electron-vite bundles everything that the app needs, so no node_modules are packed.
+files:
+  - out/**
+  - package.json
+  - '!node_modules'
+extraResources:
+  - from: ../../LICENSE
+    to: LICENSE.txt
+  - from: out/main/licenses.md
+    to: LICENSES.app.md
+  - from: out/renderer/licenses.md
+    to: LICENSES.ui.md
+asar: true
+npmRebuild: false
+artifactName: GAF-Console-${version}-${os}-${arch}.${ext}
+publish: null
+
+# Switches off ways to make the app run other code.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  # Test builds only: "-" signs without a developer account, so macOS warns about the app.
+  # A public release needs a Developer ID, the hardened runtime, and notarization.
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+
+nsis:
+  # Shows pages instead of installing at once, so that the user can choose the mode.
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: false
+  include: build/installer.nsh
+  deleteAppDataOnUninstall: false
+  # English only, like the app.
+  installerLanguages: [en_US]

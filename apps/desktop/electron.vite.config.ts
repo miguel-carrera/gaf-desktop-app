@@ -8,9 +8,12 @@ const uiRoot = path.resolve(import.meta.dirname, '../ui');
 // The core package is TypeScript source, so it is bundled instead of loaded at runtime.
 const externalizeDeps = { exclude: ['@gaf/console-core'] };
 
+// The licenses of the bundled libraries, which must be included with the app.
+const license = { fileName: 'licenses.md' };
+
 export default defineConfig({
   main: {
-    build: { externalizeDeps },
+    build: { externalizeDeps, license },
   },
   preload: {
     build: {
@@ -28,6 +31,7 @@ export default defineConfig({
     build: {
       outDir: path.resolve(import.meta.dirname, 'out/renderer'),
       emptyOutDir: true,
+      license,
       rollupOptions: { input: path.join(uiRoot, 'index.html') },
     },
   },

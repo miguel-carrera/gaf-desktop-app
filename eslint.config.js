@@ -10,7 +10,14 @@ const noElectron = {
 };
 
 export default defineConfig(
-  globalIgnores(['**/node_modules', '**/out', '**/dist', '**/test-results', 'sample-workspace']),
+  globalIgnores([
+    '**/node_modules',
+    '**/out',
+    '**/dist',
+    '**/release',
+    '**/test-results',
+    'sample-workspace',
+  ]),
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],

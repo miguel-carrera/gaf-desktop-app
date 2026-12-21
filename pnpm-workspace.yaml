@@ -1,3 +1,7 @@
 packages:
   - packages/*
   - apps/*
+
+allowBuilds:
+  # Only prepares Squirrel installers for Windows, which this app doesn't use.
+  electron-winstaller: false
