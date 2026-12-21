@@ -1,0 +1,23 @@
+# GAF Console
+
+A desktop app for creating, governing, and monitoring automations built with the Gitarius Automation Framework (GAF).
+
+**Status:** not started. This repository doesn't contain an app yet.
+
+The Console is a control plane over the existing GAF operations. Changes to the Brain go through the framework's operational scripts, and build work goes through the GAF skills. The Console never writes governed files directly.
+
+## Planned for version 1
+
+- Electron app for macOS and Windows, written in TypeScript with a React UI
+- Base tier only: flat-file Brain, local `Test/` and `Production/` folders, and local logs
+- Manual runs only; scheduled tasks are not run automatically
+
+## Related repositories
+
+- `gaf-core-knowledge`: the Brain (framework spec, registries, and operational scripts)
+- `gaf-automations-library`: the Hands (automations and shared libraries)
+- `gaf-claude-plugin`: the GAF skills for Claude Code
+
+## License
+
+Apache 2.0. See [LICENSE](LICENSE).
