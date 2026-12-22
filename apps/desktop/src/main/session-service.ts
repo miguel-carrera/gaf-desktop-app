@@ -113,6 +113,6 @@ export class SessionService {
       throw new Error(claude.problem ?? 'Claude Code is not installed, or it could not be found.');
     }
     if (!claude.payment) throw new Error(claude.problem ?? 'Sign in to Claude Code first.');
-    return { claudePath: claude.path, env: claudeEnvironment(), task };
+    return { programPath: claude.path, env: claudeEnvironment(), task };
   }
 }

@@ -8,14 +8,19 @@ export {
 export { BaseActions } from './base/actions';
 export { BaseAdapter } from './base/base-adapter';
 export { checkTestRun, ValidationStore } from './base/validation-store';
-export type { ChangePreview, ChangeSource, TaskActions, TaskChange } from './claude/console-tools';
+export type {
+  ChangePreview,
+  ChangeSource,
+  TaskActions,
+  TaskChange,
+} from './sessions/console-tools';
 export { claudeEnvironment, findClaude } from './claude/find-claude';
 export {
   SessionManager,
   type SessionManagerOptions,
   type TaskContext,
   type TurnOptions,
-} from './claude/session-manager';
+} from './sessions/session-manager';
 export { loadConfig } from './config/index';
 export * from './ipc/index';
 export { findNode, MINIMUM_NODE_MAJOR } from './node/find-node';

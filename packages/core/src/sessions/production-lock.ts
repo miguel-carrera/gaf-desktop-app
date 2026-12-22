@@ -1,10 +1,6 @@
-import { spawn } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { Options } from '@anthropic-ai/claude-agent-sdk';
-
-type Spawner = NonNullable<Options['spawnClaudeCodeProcess']>;
 
 const SANDBOX = '/usr/bin/sandbox-exec';
 
@@ -51,15 +47,6 @@ export function lockedCommand(
       ...args,
     ],
   ];
-}
-
-export function spawnLocked(libraryPath: string): Spawner {
-  return ({ command, args, cwd, env, signal }) => {
-    const [program, programArgs] = lockedCommand(libraryPath, command, args);
-    const child = spawn(program, programArgs, { cwd, env, signal, stdio: 'pipe' });
-    child.stderr.on('data', (data: Buffer) => console.error('Claude Code:', data.toString()));
-    return child;
-  };
 }
 
 /** The size and time of every production file, to notice changes where they can't be prevented. */

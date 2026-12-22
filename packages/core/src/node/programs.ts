@@ -36,6 +36,24 @@ export function run(file: string, args: string[], env: NodeJS.ProcessEnv): Promi
   });
 }
 
+/** Ends a process that was started as `detached`, and everything it started. */
+export function killTree(pid: number, signal: 'SIGTERM' | 'SIGKILL'): void {
+  if (process.platform === 'win32') {
+    // Windows has no polite request for a program without a window, so this always forces it.
+    spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    }).on('error', () => undefined);
+    return;
+  }
+  try {
+    // The process leads its own process group; a negative ID means the whole group.
+    process.kill(-pid, signal);
+  } catch {
+    // Every process in the group has already ended.
+  }
+}
+
 export function foldersIn(value: string | undefined, platform: NodeJS.Platform): string[] {
   const separator = platform === 'win32' ? ';' : ':';
   return (value ?? '').split(separator).filter((folder) => path.isAbsolute(folder));

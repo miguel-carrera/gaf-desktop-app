@@ -1,41 +1,34 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Options, query, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentEvent, AgentRequest } from './connector';
 import type { TaskActions } from './console-tools';
 import { SessionManager } from './session-manager';
 
 const workspace = { brainPath: '/shop/brain', libraryPath: '/shop/library' };
-const turn = { claudePath: '/bin/claude', env: {} };
-const usage = {
-  input_tokens: 10,
-  output_tokens: 5,
-  cache_creation_input_tokens: 0,
-  cache_read_input_tokens: 100,
-};
+const turn = { programPath: '/bin/claude', env: {} };
+const init: AgentEvent = { type: 'started', conversationId: 'claude-1' };
+const says = (text: string): AgentEvent => ({ type: 'text', text });
+const uses = (id: string, name: string, input: Record<string, unknown>): AgentEvent => ({
+  type: 'tool',
+  id,
+  name,
+  input,
+});
+const result = (id: string, failed = false): AgentEvent => ({ type: 'tool-result', id, failed });
+const done: AgentEvent = { type: 'usage', tokens: 115 };
 
-const message = (value: object) => value as unknown as SDKMessage;
-const init = message({ type: 'system', subtype: 'init', session_id: 'claude-1' });
-const says = (text: string, more: object = {}) =>
-  message({ type: 'assistant', message: { content: [{ type: 'text', text }] }, ...more });
-const uses = (id: string, name: string, input: object) =>
-  message({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
-const result = (id: string, isError = false) =>
-  message({
-    type: 'user',
-    message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: isError }] },
-  });
-const done = message({ type: 'result', subtype: 'success', is_error: false, result: '', usage });
-
-type Script = (options: Options, prompt: string) => AsyncGenerator<SDKMessage>;
+type Script = (request: AgentRequest, prompt: string) => AsyncGenerator<AgentEvent>;
 
 let folder: string;
 let taskActions: { [K in keyof TaskActions]: ReturnType<typeof vi.fn<TaskActions[K]>> };
-let calls: { prompt: string; options: Options }[];
+let calls: AgentRequest[];
+let stopped: AbortController;
 beforeEach(async () => {
   folder = await mkdtemp(path.join(tmpdir(), 'gaf-sessions-'));
   calls = [];
+  stopped = new AbortController();
   taskActions = {
     preview: vi.fn<TaskActions['preview']>(() =>
       Promise.resolve({ summary: 'Claude wants to change it', reason: 'Effect', details: [] }),
@@ -46,39 +39,23 @@ beforeEach(async () => {
 });
 afterEach(() => rm(folder, { recursive: true, maxRetries: 5 }));
 
-/** Opens a manager in which `script` plays the part of Claude Code. */
+/** Opens a manager in which `script` plays the part of the AI. */
 function open(script: Script, onChange = vi.fn(), lockProduction = false) {
-  const startQuery = (({ prompt, options }: { prompt: string; options: Options }) => {
-    calls.push({ prompt, options });
-    return Object.assign(script(options, prompt), {
-      interrupt: () => {
-        options.abortController?.abort();
-        return Promise.resolve();
-      },
-    });
-  }) as unknown as typeof query;
   return SessionManager.open(folder, {
     pluginPath: '/plugin',
     onChange,
     taskActions,
-    startQuery,
     lockProduction,
+    connect: (request) => {
+      calls.push(request);
+      const stop = () => stopped.abort();
+      return { events: script(request, request.prompt), stop, kill: stop };
+    },
   });
 }
 
-const ask = (
-  options: Options,
-  tool: string,
-  input: Record<string, unknown>,
-  id = 'tool-1',
-  blockedPath?: string,
-) =>
-  options.canUseTool?.(tool, input, {
-    ...(blockedPath && { blockedPath }),
-    signal: options.abortController?.signal ?? new AbortController().signal,
-    toolUseID: id,
-    requestId: `request-${id}`,
-  });
+const ask = (request: AgentRequest, tool: string, input: Record<string, unknown>, id = 'tool-1') =>
+  request.ask({ id, tool, input, signal: stopped.signal });
 
 it('follows a conversation, continues it, and remembers it', async () => {
   const manager = await open(async function* (_options, prompt) {
@@ -99,11 +76,11 @@ it('follows a conversation, continues it, and remembers it', async () => {
       { kind: 'claude', text: 'Answer to First question\nwith details' },
     ],
   });
-  expect(calls[0]?.options.resume).toBeUndefined();
+  expect(calls[0]?.conversationId).toBeUndefined();
 
   await manager.send(id, 'Second', turn);
   await vi.waitFor(() => expect(manager.get(id).status).toBe('idle'));
-  expect(calls[1]?.options.resume).toBe('claude-1');
+  expect(calls[1]?.conversationId).toBe('claude-1');
   await manager.stopAll();
 
   const reopened = await open(async function* () {});
@@ -112,21 +89,19 @@ it('follows a conversation, continues it, and remembers it', async () => {
   expect(reopened.list({ ...workspace, libraryPath: '/other' })).toEqual([]);
 });
 
-it('loads only the app’s own rules, and asks for everything else', async () => {
+it('tells the AI where to work', async () => {
   const manager = await open(async function* () {
     yield done;
   });
   await manager.start(workspace, 'Hi', turn);
   await manager.stopAll();
-  expect(calls[0]?.options).toMatchObject({
+  expect(calls[0]).toMatchObject({
+    programPath: '/bin/claude',
     cwd: '/shop/library',
-    additionalDirectories: ['/shop/brain'],
-    pathToClaudeCodeExecutable: '/bin/claude',
-    settingSources: [],
-    strictMcpConfig: true,
-    permissionMode: 'default',
+    otherFolders: ['/shop/brain'],
+    pluginPath: '/plugin',
+    tools: [],
   });
-  expect(calls[0]?.options.allowedTools).toBeUndefined();
 });
 
 it('waits for the user’s answer to each request', async () => {
@@ -150,8 +125,8 @@ it('waits for the user’s answer to each request', async () => {
   expect(request).toMatchObject({ tool: 'Bash', isCommand: true });
   // The end of a long command must be visible too.
   expect(request?.details[0]?.text).toMatch(/; rm file$/);
-  manager.answer(id, 'request-tool-1', false);
-  expect(() => manager.answer(id, 'request-tool-1', true)).toThrow('no longer waiting');
+  manager.answer(id, 'tool-1', false);
+  expect(() => manager.answer(id, 'tool-1', true)).toThrow('no longer waiting');
 
   await vi.waitFor(() => expect(manager.get(id).requests[0]?.tool).toBe('Write'));
   expect(manager.get(id).requests[0]).toMatchObject({
@@ -159,27 +134,35 @@ it('waits for the user’s answer to each request', async () => {
     isCommand: false,
     details: [{ label: 'New content', text: 'hello' }],
   });
-  manager.answer(id, 'request-tool-2', true);
+  manager.answer(id, 'tool-2', true);
   await vi.waitFor(() => expect(manager.get(id).status).toBe('idle'));
-  expect(answers).toMatchObject([
-    { behavior: 'deny' },
-    { behavior: 'allow', updatedInput: { content: 'hello' } },
-  ]);
+  expect(answers).toMatchObject([{ allow: false }, { allow: true }]);
   const states = manager.get(id).entries.flatMap((e) => (e.kind === 'tool' ? [e.state] : []));
   expect(states).toEqual(['denied', 'done']);
 });
 
 it.each([
-  ['/shop/library/new.txt', undefined],
-  ['/shop/library-2/new.txt', 'Outside the workspace: /shop/library-2/new.txt'],
-])('warns only about paths outside the workspace: %s', async (blockedPath, reason) => {
+  ['Write', { file_path: '/shop/library/new.txt' }, undefined],
+  ['Write', { file_path: '/shop/library-2/new.txt' }, '/shop/library-2/new.txt'],
+  ['Bash', { command: 'touch new.txt 2>/dev/null' }, undefined],
+  ['Bash', { command: '/usr/bin/time node run.js' }, undefined],
+  ['Bash', { command: 'curl https://example.com/a' }, undefined],
+  ['Bash', { command: 'cat "/shop/library/my file.txt" ./a/b.txt' }, undefined],
+  ['Bash', { command: 'cp a.txt ../other/a.txt' }, '/shop/other/a.txt'],
+  ['Bash', { command: 'sh -c "cat /secret/key"' }, '/secret/key'],
+  ['Bash', { command: 'node run.js --out=/secret/out' }, '/secret/out'],
+  ['Bash', { command: 'cat ~/.profile' }, path.join(homedir(), '.profile')],
+])('warns only about paths outside the workspace: %s %j', async (tool, input, outside) => {
   const manager = await open(async function* (options) {
-    await ask(options, 'Bash', { command: 'touch new.txt' }, 'tool-1', blockedPath);
+    await ask(options, tool, input);
     yield done;
   });
   const id = await manager.start(workspace, 'Go', turn);
   await vi.waitFor(() => expect(manager.get(id).requests).toHaveLength(1));
-  expect(manager.get(id).requests[0]?.reason).toBe(reason);
+  const { reason } = manager.get(id).requests[0] ?? {};
+  // On Windows, these paths get a drive letter.
+  if (outside) expect(reason).toBe(`Outside the workspace: ${path.resolve(outside)}`);
+  else expect(reason).toBeUndefined();
   await manager.stopAll();
 });
 
@@ -196,7 +179,7 @@ it('stops while Claude is waiting, and never allows the request', async () => {
   expect(manager.active).toHaveLength(1);
   await expect(manager.start(workspace, 'Another', turn)).rejects.toThrow('already working');
   await manager.stop(id);
-  expect(answer).toMatchObject({ behavior: 'deny' });
+  expect(answer).toMatchObject({ allow: false });
   expect(manager.active).toEqual([]);
   // Stopping isn't an error.
   expect(manager.get(id)).toMatchObject({ status: 'stopped', requests: [] });
@@ -206,15 +189,14 @@ it('stops while Claude is waiting, and never allows the request', async () => {
 it('explains a failure once, although it is reported three times', async () => {
   const manager = await open(async function* () {
     yield init;
-    yield says('Not logged in', { error: 'authentication_failed' });
-    yield message({ type: 'result', subtype: 'success', is_error: true, result: 'x', usage });
-    throw new Error('Claude Code returned an error result');
+    yield { type: 'error', text: 'Not signed in' };
+    yield { type: 'error', text: 'Failed' };
+    throw new Error('Ended unexpectedly');
   });
   const id = await manager.start(workspace, 'Hi', turn);
   await vi.waitFor(() => expect(manager.get(id).status).toBe('failed'));
   const errors = manager.get(id).entries.filter(({ kind }) => kind === 'error');
-  expect(errors).toHaveLength(1);
-  expect(errors[0]).toMatchObject({ text: expect.stringContaining('isn’t signed in') as string });
+  expect(errors).toEqual([{ kind: 'error', text: 'Not signed in' }]);
 });
 
 it('shows text while it is written, and reports plan limits', async () => {
@@ -222,15 +204,10 @@ it('shows text while it is written, and reports plan limits', async () => {
   const onChange = vi.fn();
   const manager = await open(async function* () {
     yield init;
-    for (const text of ['Hel', 'lo']) {
-      const delta = { type: 'text_delta', text };
-      const event = { type: 'content_block_delta', delta };
-      yield message({ type: 'stream_event', parent_tool_use_id: null, event });
-    }
+    for (const text of ['Hel', 'lo']) yield { type: 'delta', text };
     await new Promise<void>((resolve) => (finish = resolve));
     yield says('Hello');
-    const five_hour = { utilization: 0.49, resetsAt: 1797891600 };
-    yield message({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour } } });
+    yield { type: 'limits', limits: [{ period: 'five-hour', usedPercent: 49 }] };
     yield done;
   }, onChange);
   const id = await manager.start(workspace, 'Hi', turn);
@@ -285,16 +262,14 @@ describe('a session about a task', () => {
     await manager.stopAll();
     expect(manager.list(shop)[0]?.task).toEqual({ id: 'renamer', name: 'Renamer' });
     expect(calls[0]?.prompt).toContain('Task status now: IN_DEVELOPMENT');
-    expect(calls[0]?.options.systemPrompt).toMatchObject({
-      append: expect.stringContaining('Renamer (renamer)') as string,
-    });
+    expect(calls[0]?.instructions).toContain('Renamer (renamer)');
     // The note is for Claude, not part of what the user wrote.
     expect(manager.get(id).entries).toEqual([{ kind: 'user', text: 'Go' }]);
   });
 
   it('refuses other changes until the user approves a changed definition', async () => {
     const answers: unknown[] = [];
-    const change = (options: Options, file: string, id: string) =>
+    const change = (options: AgentRequest, file: string, id: string) =>
       ask(options, 'Write', { file_path: file, content: 'x' }, id);
     const manager = await open(async function* (options, prompt) {
       if (prompt.startsWith('Go')) {
@@ -312,9 +287,9 @@ describe('a session about a task', () => {
     const id = await manager.start(shop, 'Go', options);
     await vi.waitFor(() => expect(manager.get(id).requests).toHaveLength(1));
     expect(manager.get(id).requests[0]?.file).toBe(inTask('manifest.yaml'));
-    expect(answers).toMatchObject([{ behavior: 'deny' }, { behavior: 'deny' }]);
+    expect(answers).toMatchObject([{ allow: false }, { allow: false }]);
     await expect(manager.checkAdvance(shop.libraryPath, 'renamer')).rejects.toThrow('working');
-    manager.answer(id, 'request-document', true);
+    manager.answer(id, 'document', true);
     await vi.waitFor(() => expect(manager.get(id).status).toBe('idle'));
 
     await expect(manager.checkAdvance(shop.libraryPath, 'renamer')).rejects.toThrow('Approve it');
@@ -329,7 +304,7 @@ describe('a session about a task', () => {
     await manager.approveDefinition(id, changed, options);
     await vi.waitFor(() => expect(manager.get(id).requests).toHaveLength(1));
     expect(manager.get(id).requests[0]?.file).toBe(inTask('run.js'));
-    manager.answer(id, 'request-code-again', true);
+    manager.answer(id, 'code-again', true);
     await vi.waitFor(() => expect(manager.get(id).status).toBe('idle'));
     expect(await manager.sessionDefinitionChange(id)).toBeNull();
     await manager.checkAdvance(shop.libraryPath, 'renamer');
@@ -344,9 +319,9 @@ describe('a session about a task', () => {
     const id = await manager.start(shop, 'Go', { ...turn, task });
     await vi.waitFor(() => expect(manager.get(id).requests).toHaveLength(1));
     await writeFile(definition, changed);
-    manager.answer(id, 'request-tool-1', true);
+    manager.answer(id, 'tool-1', true);
     await vi.waitFor(() => expect(manager.get(id).status).toBe('idle'));
-    expect(answer).toMatchObject({ behavior: 'deny' });
+    expect(answer).toMatchObject({ allow: false });
   });
 
   it('leaves the approval of a draft, and status changes, to the lifecycle', async () => {
@@ -389,7 +364,7 @@ describe('a session about a task', () => {
     const entry = { name: 'Renamer', status: value, location: 'x', environment: 'test' };
     await writeFile(file, JSON.stringify({ version: '1.0', registered_tasks: { renamer: entry } }));
   };
-  const write = (options: Options, file: string, id: string) =>
+  const write = (options: AgentRequest, file: string, id: string) =>
     ask(options, 'Write', { file_path: file, content: 'x' }, id);
 
   it.each(['NEW', 'DRAFT', 'APPROVED'])(
@@ -404,10 +379,10 @@ describe('a session about a task', () => {
       });
       const id = await manager.start(shop, 'Go', status(value));
       await vi.waitFor(() => expect(manager.get(id).requests).toHaveLength(2));
-      expect(answers).toMatchObject([{ behavior: 'deny' }]);
+      expect(answers).toMatchObject([{ allow: false }]);
       // Both questions are prepared at the same time, so either can come first.
       const find = (name: string) =>
-        manager.get(id).requests.find((request) => request.id === `request-${name}`);
+        manager.get(id).requests.find((request) => request.id === name);
       const command = find('command');
       const document = find('document');
       expect(document).toBeDefined();
@@ -426,7 +401,7 @@ describe('a session about a task', () => {
     });
     await manager.start(shop, 'Go', status(value));
     await vi.waitFor(() => expect(answers).toHaveLength(2));
-    expect(answers).toMatchObject([{ behavior: 'deny' }, { behavior: 'deny' }]);
+    expect(answers).toMatchObject([{ allow: false }, { allow: false }]);
     await manager.stopAll();
   });
 
@@ -443,16 +418,12 @@ describe('a session about a task', () => {
       yield done;
     });
     const id = await manager.start(shop, 'Go', status('ACTIVE'));
-    for (const request of ['request-document', 'request-code']) {
+    for (const request of ['document', 'code']) {
       await vi.waitFor(() => expect(manager.get(id).requests[0]?.id).toBe(request));
       manager.answer(id, request, true);
     }
     await vi.waitFor(() => expect(manager.get(id).status).toBe('idle'));
-    expect(answers).toMatchObject([
-      { behavior: 'deny' },
-      { behavior: 'allow' },
-      { behavior: 'allow' },
-    ]);
+    expect(answers).toMatchObject([{ allow: false }, { allow: true }, { allow: true }]);
     // Approving a draft's definition doesn't leave anything to approve again.
     expect(await manager.sessionDefinitionChange(id)).toBeNull();
   });
@@ -474,19 +445,12 @@ describe('a session about a task', () => {
     await vi.waitFor(() => expect(manager.get(id).requests).toHaveLength(1));
     expect(manager.get(id).requests[0]?.reason).toContain('names the task catalog');
     expect(answers).toHaveLength(4);
-    for (const answer of answers) expect(answer).toMatchObject({ behavior: 'deny' });
+    for (const answer of answers) expect(answer).toMatchObject({ allow: false });
     await manager.stopAll();
   });
 
-  /** Calls one of the app's own tools the way Claude Code does. */
-  const callTool = async (options: Options, name: string, args: object) => {
-    const server = options.mcpServers?.['gaf-console'] as unknown as {
-      instance: {
-        _registeredTools: Record<string, { handler: (args: object) => Promise<unknown> }>;
-      };
-    };
-    return server.instance._registeredTools[name]?.handler(args);
-  };
+  const callTool = (options: AgentRequest, name: string, input: Record<string, unknown>) =>
+    Promise.resolve(options.tools.find((tool) => tool.name === name)?.run(input)).catch(String);
   const statusTool = 'mcp__gaf-console__set_task_status';
 
   it('changes the status only after the user allows exactly that change', async () => {
@@ -508,13 +472,13 @@ describe('a session about a task', () => {
       reason: 'Effect',
     });
     expect(taskActions.run).not.toHaveBeenCalled();
-    manager.answer(id, 'request-tool-1', true);
+    manager.answer(id, 'tool-1', true);
     await vi.waitFor(() => expect(manager.get(id).status).toBe('idle'));
-    expect(results).toMatchObject([
-      { isError: true },
-      { isError: true },
-      { content: [{ text: 'Updated' }] },
-      { isError: true },
+    expect(results).toEqual([
+      expect.stringContaining('didn’t allow'),
+      expect.stringContaining('didn’t allow'),
+      'Updated',
+      expect.stringContaining('didn’t allow'),
     ]);
     expect(taskActions.run).toHaveBeenCalledOnce();
     expect(taskActions.run).toHaveBeenCalledWith(
@@ -535,8 +499,8 @@ describe('a session about a task', () => {
     const id = await manager.start(shop, 'Go', { ...turn, task });
     await vi.waitFor(() => expect(manager.get(id).status).toBe('idle'));
     expect(answers).toMatchObject([
-      { behavior: 'deny', message: 'Validate the task first.' },
-      { behavior: 'allow' },
+      { allow: false, message: 'Validate the task first.' },
+      { allow: true },
     ]);
     expect(taskActions.preview).toHaveBeenCalledOnce();
     expect(taskActions.run).not.toHaveBeenCalled();
@@ -564,10 +528,10 @@ describe('a session about a task', () => {
     );
     const id = await manager.start(shop, 'Go', { ...turn, task });
     await vi.waitFor(() => expect(manager.get(id).requests).toHaveLength(1));
-    expect(manager.get(id).requests[0]?.id).toBe('request-fine');
+    expect(manager.get(id).requests[0]?.id).toBe('fine');
     expect(answers).toHaveLength(locked ? 2 : 4);
-    for (const answer of answers) expect(answer).toMatchObject({ behavior: 'deny' });
-    expect(calls[0]?.options.spawnClaudeCodeProcess !== undefined).toBe(locked);
+    for (const answer of answers) expect(answer).toMatchObject({ allow: false });
+    expect(calls[0]?.wrapCommand !== undefined).toBe(locked);
     await manager.stopAll();
   });
 

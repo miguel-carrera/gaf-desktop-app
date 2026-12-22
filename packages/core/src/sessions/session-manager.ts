@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { query, type Options, type Query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { CATALOG_FILE, parseCatalog } from '../base/catalog';
 import { withoutStatus } from '../base/definition';
 import { readText } from '../base/files';
+import { connectClaude } from '../claude/claude-connector';
 import type {
   DefinitionChange,
   PermissionRequest,
@@ -14,12 +14,18 @@ import type {
   SessionEntry,
   SessionSummary,
   SessionTask,
-  ToolState,
   Workspace,
 } from '../ipc/index';
 import {
-  createConsoleServer,
   CONSOLE_SERVER,
+  type AgentEvent,
+  type AgentRun,
+  type Answer,
+  type Connector,
+  type ToolCall,
+} from './connector';
+import {
+  createConsoleTools,
   readToolCall,
   type ChangePreview,
   type ChangeSource,
@@ -32,8 +38,8 @@ import {
   changesProduction,
   describeRequest,
   isCommand,
-  isInside,
   isTaskDocument,
+  outsidePaths,
   placeWarning,
   runsFrameworkScript,
   summarizeTool,
@@ -42,13 +48,13 @@ import {
 import {
   canLockProduction,
   changedFiles,
+  lockedCommand,
   readProduction,
   realPath,
-  spawnLocked,
 } from './production-lock';
 
 const DRAFT_NOTICE_MS = 150;
-/** How long Claude Code gets to stop by itself before it is forced to end. */
+/** How long the AI gets to stop by itself before it is forced to end. */
 const STOP_GRACE_MS = 5000;
 const MAX_TITLE = 80;
 /** Next to the sessions: the definitions that the user approved. */
@@ -56,7 +62,7 @@ const DEFINITIONS_FILE = 'definitions.json';
 
 const sessionSchema = z.object({
   id: z.uuid(),
-  /** Claude Code's own ID, which continues the conversation. Absent until it has started. */
+  /** The AI's own ID, which continues the conversation. Absent until it has started. */
   claudeId: z.string().optional(),
   brainPath: z.string(),
   libraryPath: z.string(),
@@ -82,22 +88,6 @@ const sessionSchema = z.object({
 
 type StoredSession = z.infer<typeof sessionSchema>;
 
-const windowSchema = z.object({ utilization: z.number(), resetsAt: z.number().optional() });
-/** Not in the SDK's types, so its absence is not an error. */
-const limitsSchema = z.object({
-  unifiedWindows: z.object({
-    five_hour: windowSchema.optional(),
-    seven_day: windowSchema.optional(),
-  }),
-});
-
-const ERROR_HELP: Partial<Record<string, string>> = {
-  authentication_failed: 'Claude Code isn’t signed in, or the sign-in no longer works.',
-  rate_limit: 'You’ve reached a usage limit. You can continue this session later.',
-  billing_error: 'There is a problem with the payment for your account.',
-  overloaded: 'Claude is busy right now. Try again in a few minutes.',
-};
-
 interface PendingRequest {
   request: PermissionRequest;
   answer: (allow: boolean) => void;
@@ -105,9 +95,8 @@ interface PendingRequest {
 
 /** One message from the user, and everything that Claude does until it has answered. */
 interface Turn {
-  query: Query;
-  abort: AbortController;
-  /** The workspace's folders, also as Claude Code sees them if they are symbolic links. */
+  run: AgentRun;
+  /** The workspace's folders, also as the AI sees them if they are symbolic links. */
   folders: WorkspaceFolders;
   /** The production files before this turn, if the system can't protect them. */
   production: Map<string, string> | undefined;
@@ -133,8 +122,8 @@ export interface SessionManagerOptions {
   lockProduction?: boolean;
   /** Makes changes of a task for Claude, after the user allowed them. */
   taskActions: TaskActions;
-  /** Stands in for Claude Code in tests. */
-  startQuery?: typeof query;
+  /** Runs the AI. Claude Code, unless another one is given. */
+  connect?: Connector;
 }
 
 export interface TaskContext extends SessionTask {
@@ -143,7 +132,8 @@ export interface TaskContext extends SessionTask {
 }
 
 export interface TurnOptions {
-  claudePath: string;
+  /** The AI's program on this computer. */
+  programPath: string;
   env: NodeJS.ProcessEnv;
   /** The session's task as it is now. */
   task?: TaskContext | undefined;
@@ -216,13 +206,14 @@ function toSummary(session: StoredSession): SessionSummary {
 }
 
 /**
- * Holds conversations with the user's own Claude Code. Each message starts Claude Code, and the
- * next one resumes the same conversation, so nothing keeps running in between.
+ * Holds conversations with an AI that the user installed, and applies the same rules to each one.
+ * Every message starts it, and the next one resumes the same conversation, so nothing keeps
+ * running in between.
  */
 export class SessionManager {
   readonly #sessions = new Map<string, StoredSession>();
   readonly #turns = new Map<string, Turn>();
-  readonly #startQuery: typeof query;
+  readonly #connect: Connector;
   readonly #isLocked: boolean;
   #limits: PlanLimit[] = [];
   /** The approved definition of each task that Claude has worked on after Phase 1. */
@@ -233,7 +224,7 @@ export class SessionManager {
     private readonly folder: string,
     private readonly options: SessionManagerOptions,
   ) {
-    this.#startQuery = options.startQuery ?? query;
+    this.#connect = options.connect ?? connectClaude;
     this.#isLocked = options.lockProduction ?? canLockProduction();
   }
 
@@ -400,9 +391,8 @@ export class SessionManager {
     const turn = this.#turns.get(id);
     if (!turn) return;
     turn.stoppedByUser = true;
-    const force = setTimeout(() => turn.abort.abort(), STOP_GRACE_MS);
-    // Fails if Claude Code is already ending, which is what we want anyway.
-    turn.query.interrupt().catch(() => turn.abort.abort());
+    const force = setTimeout(() => turn.run.kill(), STOP_GRACE_MS);
+    turn.run.stop();
     for (const { answer } of turn.requests.values()) answer(false);
     await turn.finished;
     clearTimeout(force);
@@ -469,7 +459,7 @@ export class SessionManager {
   #runTurn(
     session: StoredSession,
     message: string,
-    { claudePath, env, task }: TurnOptions,
+    { programPath, env, task }: TurnOptions,
     production: Map<string, string> | undefined,
   ): void {
     const prompt = message.trim();
@@ -483,41 +473,28 @@ export class SessionManager {
       task: session.task,
     };
 
-    const abort = new AbortController();
-    const options: Options = {
-      cwd: libraryPath,
-      additionalDirectories: [brainPath],
+    const run = this.#connect({
+      programPath,
       env,
-      abortController: abort,
-      pathToClaudeCodeExecutable: claudePath,
-      ...(this.#isLocked && { spawnClaudeCodeProcess: spawnLocked(libraryPath) }),
-      plugins: [{ type: 'local', path: this.options.pluginPath }],
-      systemPrompt: {
-        type: 'preset',
-        preset: 'claude_code',
-        append: workspaceNotes(session),
-      },
-      // The user's own rules, hooks, and servers could allow things without asking here.
-      settingSources: [],
-      strictMcpConfig: true,
-      ...(source && {
-        mcpServers: {
-          [CONSOLE_SERVER]: createConsoleServer({
+      cwd: libraryPath,
+      otherFolders: [brainPath],
+      pluginPath: this.options.pluginPath,
+      instructions: workspaceNotes(session),
+      prompt: task ? withStatus(prompt, task) : prompt,
+      conversationId: session.claudeId,
+      tools: source
+        ? createConsoleTools({
             change: (change) => this.#change(turn, source, change),
             saveReport: (checks) => this.options.taskActions.saveReport(source, checks),
-          }),
-        },
+          })
+        : [],
+      ask: (call) => this.#ask(session, turn, call),
+      ...(this.#isLocked && {
+        wrapCommand: (program, args) => lockedCommand(libraryPath, program, args),
       }),
-      permissionMode: 'default',
-      canUseTool: (tool, input, context) => this.#ask(session, turn, tool, input, context),
-      // Claude asks in its answer instead, and the user replies.
-      disallowedTools: ['AskUserQuestion'],
-      includePartialMessages: true,
-      ...(session.claudeId && { resume: session.claudeId }),
-    };
+    });
     const turn: Turn = {
-      query: this.#startQuery({ prompt: task ? withStatus(prompt, task) : prompt, options }),
-      abort,
+      run,
       production,
       folders: {
         brain: [brainPath, realPath(brainPath)],
@@ -543,9 +520,9 @@ export class SessionManager {
 
   async #follow(session: StoredSession, turn: Turn): Promise<void> {
     try {
-      for await (const message of turn.query) this.#receive(session, turn, message);
+      for await (const event of turn.run.events) this.#receive(session, turn, event);
     } catch (error) {
-      // Claude Code also ends this way after it reported a problem, or was stopped.
+      // The AI also ends this way after it reported a problem, or was stopped.
       if (!turn.stoppedByUser && !turn.hasError) {
         this.#fail(session, turn, error instanceof Error ? error.message : String(error));
       }
@@ -570,121 +547,64 @@ export class SessionManager {
     this.#changed(session);
   }
 
-  #receive(session: StoredSession, turn: Turn, message: SDKMessage): void {
-    switch (message.type) {
-      case 'system':
-        if (message.subtype === 'init') session.claudeId = message.session_id;
+  #receive(session: StoredSession, turn: Turn, event: AgentEvent): void {
+    switch (event.type) {
+      case 'started':
+        session.claudeId = event.conversationId;
         return;
-
-      case 'stream_event': {
-        const { event } = message;
-        // Helpers that Claude starts write for Claude, not for the user.
-        if (message.parent_tool_use_id) return;
-        if (event.type !== 'content_block_delta' || event.delta.type !== 'text_delta') return;
-        turn.draft += event.delta.text;
+      case 'delta':
+        turn.draft += event.text;
         turn.notice ??= setTimeout(() => {
           turn.notice = undefined;
           this.options.onChange?.(toSummary(session));
         }, DRAFT_NOTICE_MS);
         return;
-      }
-
-      case 'assistant': {
-        if (message.parent_tool_use_id) return;
-        for (const block of message.message.content) {
-          if (block.type === 'text' && block.text.trim()) {
-            turn.draft = '';
-            if (message.error) {
-              const help = ERROR_HELP[message.error];
-              this.#fail(session, turn, help ? `${help}\n${block.text}` : block.text);
-            } else {
-              session.entries.push({ kind: 'claude', text: block.text });
-            }
-          } else if (block.type === 'tool_use') {
-            const { id, name } = block;
-            const folders = [...turn.folders.brain, ...turn.folders.library];
-            const summary = summarizeTool(name, block.input as Record<string, unknown>, folders);
-            session.entries.push({ kind: 'tool', id, name, summary, state: 'running' });
-          }
-        }
-        this.#changed(session);
+      case 'limits':
+        this.#limits = event.limits;
         return;
-      }
-
-      case 'user': {
-        const { content } = message.message;
-        if (message.parent_tool_use_id || typeof content === 'string') return;
-        for (const block of content) {
-          if (block.type !== 'tool_result') continue;
-          const state: ToolState = turn.denied.has(block.tool_use_id)
-            ? 'denied'
-            : block.is_error
-              ? 'failed'
-              : 'done';
-          for (const entry of session.entries) {
-            if (entry.kind === 'tool' && entry.id === block.tool_use_id) entry.state = state;
-          }
-        }
-        this.#changed(session);
+      case 'usage':
+        session.tokens += event.tokens;
         return;
+      case 'text':
+        turn.draft = '';
+        session.entries.push({ kind: 'claude', text: event.text });
+        break;
+      case 'error':
+        // The same problem is often reported more than once.
+        if (turn.hasError || turn.stoppedByUser) return;
+        turn.draft = '';
+        this.#fail(session, turn, event.text);
+        break;
+      case 'tool': {
+        const { id, name, input } = event;
+        const folders = [...turn.folders.brain, ...turn.folders.library];
+        const summary = summarizeTool(name, input, folders);
+        session.entries.push({ kind: 'tool', id, name, summary, state: 'running' });
+        break;
       }
-
-      case 'rate_limit_event': {
-        const parsed = limitsSchema.safeParse(message.rate_limit_info);
-        if (!parsed.success) return;
-        const { five_hour, seven_day } = parsed.data.unifiedWindows;
-        const toLimit = (
-          period: PlanLimit['period'],
-          window: z.infer<typeof windowSchema> | undefined,
-        ): PlanLimit[] =>
-          window
-            ? [
-                {
-                  period,
-                  usedPercent: Math.round(window.utilization * 100),
-                  ...(window.resetsAt && {
-                    resetsAt: new Date(window.resetsAt * 1000).toISOString(),
-                  }),
-                },
-              ]
-            : [];
-        this.#limits = [...toLimit('five-hour', five_hour), ...toLimit('seven-day', seven_day)];
-        return;
-      }
-
-      case 'result': {
-        const { usage } = message;
-        session.tokens +=
-          usage.input_tokens +
-          usage.cache_creation_input_tokens +
-          usage.cache_read_input_tokens +
-          usage.output_tokens;
-        // A failed turn can still have the subtype "success".
-        if (message.is_error && !turn.hasError && !turn.stoppedByUser) {
-          const text = message.subtype === 'success' ? message.result : message.errors.join('\n');
-          this.#fail(session, turn, text || 'Claude Code stopped without saying why.');
+      case 'tool-result': {
+        const state = turn.denied.has(event.id) ? 'denied' : event.failed ? 'failed' : 'done';
+        for (const entry of session.entries) {
+          if (entry.kind === 'tool' && entry.id === event.id) entry.state = state;
         }
+        break;
       }
     }
+    this.#changed(session);
   }
 
   /** Asks the user, unless the change isn't allowed at all, or not at this point of the process. */
-  async #ask(
-    session: StoredSession,
-    turn: Turn,
-    tool: string,
-    input: Record<string, unknown>,
-    context: Parameters<NonNullable<Options['canUseTool']>>[2],
-  ): ReturnType<NonNullable<Options['canUseTool']>> {
-    const refuse = (message: string) => {
-      turn.denied.add(context.toolUseID);
-      return { behavior: 'deny', message } as const;
+  async #ask(session: StoredSession, turn: Turn, toolCall: ToolCall): Promise<Answer> {
+    const { tool, input } = toolCall;
+    const refuse = (message: string): Answer => {
+      turn.denied.add(toolCall.id);
+      return { allow: false, message };
     };
     await this.#prepareDefinition(session, await this.#readStatus(session, turn));
 
     const { task, id: sessionId, brainPath, libraryPath } = session;
     const call = readToolCall(tool, input);
-    if (call === 'report') return { behavior: 'allow', updatedInput: input };
+    if (call === 'report') return { allow: true };
     if (call && task) {
       const source = { sessionId, brainPath, libraryPath, task };
       let preview: ChangePreview;
@@ -693,19 +613,19 @@ export class SessionManager {
       } catch (error) {
         return refuse(error instanceof Error ? error.message : String(error));
       }
-      const answer = await this.#askUser(session, turn, tool, input, context, preview);
-      if (answer?.behavior === 'allow') {
+      const answer = await this.#askUser(session, turn, toolCall, preview);
+      if (answer.allow) {
         turn.allowedChanges.set(JSON.stringify(call), JSON.stringify(preview));
       }
       return answer;
     }
 
-    const refusal = await this.#findRefusal(session, turn, tool, input, context.blockedPath);
+    const refusal = await this.#findRefusal(session, turn, toolCall);
     if (refusal) return refuse(refusal);
-    const answer = await this.#askUser(session, turn, tool, input, context);
-    if (answer?.behavior !== 'allow') return answer;
+    const answer = await this.#askUser(session, turn, toolCall);
+    if (!answer.allow) return answer;
     // The definition or the status may have changed while the question was open.
-    const late = await this.#findRefusal(session, turn, tool, input, context.blockedPath);
+    const late = await this.#findRefusal(session, turn, toolCall);
     return late ? refuse(late) : answer;
   }
 
@@ -726,12 +646,10 @@ export class SessionManager {
   async #findRefusal(
     session: StoredSession,
     turn: Turn,
-    tool: string,
-    input: Record<string, unknown>,
-    blockedPath: string | undefined,
+    { tool, input }: ToolCall,
   ): Promise<string | undefined> {
     const { task, libraryPath } = session;
-    if (changesProduction(tool, input, blockedPath, turn.folders, this.#isLocked)) {
+    if (changesProduction(tool, input, turn.folders, this.#isLocked)) {
       return (
         'Production code can’t be changed here, and the user can’t allow it. Make the change in ' +
         'Test, and the user deploys it later.' +
@@ -776,38 +694,31 @@ export class SessionManager {
   async #askUser(
     session: StoredSession,
     turn: Turn,
-    tool: string,
-    input: Record<string, unknown>,
-    context: Parameters<NonNullable<Options['canUseTool']>>[2],
+    { id, tool, input, signal }: ToolCall,
     preview?: ChangePreview,
-  ): ReturnType<NonNullable<Options['canUseTool']>> {
+  ): Promise<Answer> {
     const status = await this.#readStatus(session, turn);
     return new Promise((resolve) => {
-      const { requestId: id, toolUseID, signal, blockedPath } = context;
       const answer = (allow: boolean) => {
         if (!turn.requests.delete(id)) return;
         signal.removeEventListener('abort', cancel);
-        if (!allow) turn.denied.add(toolUseID);
+        if (!allow) turn.denied.add(id);
         session.status = turn.requests.size > 0 ? 'waiting' : 'working';
         this.#changed(session);
         resolve(
           allow
-            ? { behavior: 'allow', updatedInput: input }
+            ? { allow: true }
             : {
-                behavior: 'deny',
+                allow: false,
                 message: 'The user didn’t allow this. Continue without it, or ask what to do.',
-                interrupt: turn.stoppedByUser,
               },
         );
       };
       const cancel = () => answer(false);
-      // Claude Code also reports paths inside the workspace, for any command that writes.
-      const isOutside =
-        blockedPath !== undefined &&
-        !isInside(blockedPath, [...turn.folders.brain, ...turn.folders.library]);
+      const outside = outsidePaths(tool, input, turn.folders);
       const reason = [
-        context.decisionReason ?? (isOutside && `Outside the workspace: ${blockedPath}`),
-        placeWarning(tool, input, blockedPath, turn.folders, session.task?.id),
+        outside.length > 0 && `Outside the workspace: ${outside.join(', ')}`,
+        placeWarning(tool, input, turn.folders, session.task?.id),
         isCommand(tool) &&
           status !== undefined &&
           (BEFORE_DEVELOPMENT.has(status) || NOT_CHANGEABLE.has(status)) &&

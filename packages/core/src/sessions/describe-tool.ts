@@ -1,3 +1,4 @@
+import os from 'node:os';
 import path from 'node:path';
 import type { PermissionRequest } from '../ipc/index';
 import { resolveInside } from '../paths';
@@ -25,6 +26,42 @@ function fileOf(input: Input): string | undefined {
 export function isInside(file: string, folders: string[]): boolean {
   return folders.some((folder) => resolveInside(folder, file) !== null);
 }
+
+/** The system's own programs, which only it can change, and places that keep nothing. */
+const HARMLESS = /^(\/usr)?\/s?bin\/[\w.-]+$|^\/dev\/(null|std\w+|fd\/\d+)$/;
+
+/** Paths that a command names, as far as its text shows them. A script inside it can use others. */
+function pathsInCommand(command: string, isKnown: (file: string) => boolean): string[] {
+  const parts = command.matchAll(/"([^"]*)"|'([^']*)'|((?:\\ |[^\s"'`=<>|;&()])+)/g);
+  return [...parts].flatMap(([, double, single, plain]) => {
+    const quoted = double ?? single;
+    const value = quoted ?? plain?.replaceAll('\\ ', ' ') ?? '';
+    const file = value.replace(/^(~|\$HOME|\$\{HOME\})(?=$|[\\/])/, os.homedir());
+    // Quotes can hold a path with spaces, or another command.
+    if (quoted?.includes(' ') && !isKnown(file)) {
+      return pathsInCommand(quoted.replace(/["']/g, ' '), isKnown);
+    }
+    if (value.includes('://') || HARMLESS.test(value)) return [];
+    return /[\\/]|^\.\.$/.test(file) ? [file] : [];
+  });
+}
+
+/** The files and folders that a tool call names: its file, or the paths in its command. */
+export function namedPaths(tool: string, input: Input, folders: WorkspaceFolders): string[] {
+  const all = [...folders.library, ...folders.brain];
+  const resolve = (file: string) => realPath(path.resolve(folders.library[0] ?? '', file));
+  const file = fileOf(input);
+  if (file) return [resolve(file)];
+  if (!COMMAND_TOOLS.has(tool)) return [];
+  const isKnown = (value: string) => path.isAbsolute(value) && isInside(resolve(value), all);
+  return [...new Set(pathsInCommand(text(input['command']), isKnown).map(resolve))];
+}
+
+/** The named places that are outside the workspace. */
+export const outsidePaths = (tool: string, input: Input, folders: WorkspaceFolders): string[] =>
+  namedPaths(tool, input, folders).filter(
+    (file) => !isInside(file, [...folders.brain, ...folders.library]),
+  );
 
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'NotebookEdit']);
 
@@ -62,11 +99,11 @@ export function isTaskDocument(
 export function changesProduction(
   tool: string,
   input: Input,
-  blockedPath: string | undefined,
-  { library }: WorkspaceFolders,
+  folders: WorkspaceFolders,
   isLocked: boolean,
 ): boolean {
   if (!canChangeFiles(tool)) return false;
+  const { library } = folders;
   const isProduction = (file: string) => {
     const full = path.resolve(library[0] ?? '', file);
     return [full, realPath(full)].some(
@@ -76,7 +113,8 @@ export function changesProduction(
   const file = fileOf(input);
   if (file && isProduction(file)) return true;
   if (isLocked || !COMMAND_TOOLS.has(tool)) return false;
-  if (blockedPath && isProduction(blockedPath)) return true;
+  // A path can lead there through a link.
+  if (namedPaths(tool, input, folders).some(isProduction)) return true;
   // NODE_ENV=production isn't the folder.
   return /(^|[^\w=-])production(?![\w-])/i.test(text(input['command']));
 }
@@ -101,15 +139,24 @@ export const runsFrameworkScript = (tool: string, input: Input): boolean =>
 export function placeWarning(
   tool: string,
   input: Input,
-  blockedPath: string | undefined,
   folders: WorkspaceFolders,
   taskId: string | undefined,
 ): string | undefined {
-  const file = fileOf(input) ?? blockedPath;
   if (COMMAND_TOOLS.has(tool) && text(input['command']).includes('task-catalog')) {
     return 'This command names the task catalog. It should only be changed with the framework’s scripts.';
   }
-  if (!file || !canChangeFiles(tool)) return undefined;
+  if (!canChangeFiles(tool)) return undefined;
+  const warnings = namedPaths(tool, input, folders).map((file) =>
+    fileWarning(file, folders, taskId),
+  );
+  return warnings.find((warning) => warning !== undefined);
+}
+
+function fileWarning(
+  file: string,
+  folders: WorkspaceFolders,
+  taskId: string | undefined,
+): string | undefined {
   if (isInside(file, folders.brain)) {
     return 'This is core knowledge. It should only be changed with the buttons in this app.';
   }

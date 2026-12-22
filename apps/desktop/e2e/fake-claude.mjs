@@ -1,9 +1,9 @@
 // Plays the part of Claude Code in end-to-end tests: it asks to write note.txt, and does so only
 // if the app allows it. Some messages make it do something else first; see planSteps.
-// It speaks the same line-by-line JSON as the real program.
+// It writes the same line-by-line JSON as the real program, and asks the app in the same way.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
+import { text } from 'node:stream/consumers';
 
 const args = process.argv.slice(2);
 const send = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
@@ -18,17 +18,18 @@ if (args[0] === 'auth') {
 }
 
 const session_id = '6a1f0a52-3a80-4b52-8a55-0f6c1a3f2f10';
-const isResumed = args.some((arg) => arg.startsWith('--resume'));
-const pluginArg = args.findIndex((arg) => arg.startsWith('--plugin-dir'));
-const plugin = args[pluginArg]?.split('=')[1] ?? args[pluginArg + 1];
-const skills = pluginArg >= 0 ? readdirSync(path.join(plugin, 'skills')).length : 0;
+const option = (name) => args.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
+const isResumed = option('resume') !== undefined;
+const skills = readdirSync(path.join(option('plugin-dir'), 'skills')).length;
+const { url, headers } = JSON.parse(readFileSync(option('mcp-config'), 'utf8')).mcpServers[
+  'gaf-console'
+];
 const usage = {
   input_tokens: 1,
   output_tokens: 1,
   cache_creation_input_tokens: 0,
   cache_read_input_tokens: 0,
 };
-let steps = [];
 
 const write = (file, content) => ({
   name: 'Write',
@@ -74,41 +75,42 @@ function finish(text) {
   send({ type: 'result', subtype: 'success', is_error: false, result: text, usage, session_id });
 }
 
-function askNext() {
-  const [{ name, input }] = steps;
-  const tool_use_id = `tool-${steps.length}`;
-  say({ type: 'tool_use', id: tool_use_id, name, input });
-  const request = { subtype: 'can_use_tool', tool_name: name, input, tool_use_id };
-  send({ type: 'control_request', request_id: `ask-${steps.length}`, request });
+/** Uses a tool of the app, and returns its answer. */
+async function callApp(name, input) {
+  const params = { name, arguments: input };
+  const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params });
+  const response = await fetch(url, { method: 'POST', headers, body });
+  const { result } = await response.json();
+  return { text: result.content[0].text, succeeded: !result.isError };
 }
 
-function useStep(allowed) {
-  const [{ tool, input }] = steps;
-  if (!allowed) return finishStep(false);
-  if (tool) {
-    const params = { name: tool, arguments: input };
-    const message = { jsonrpc: '2.0', id: steps.length, method: 'tools/call', params };
-    const request = { subtype: 'mcp_message', server_name: 'gaf-console', message };
-    return send({ type: 'control_request', request_id: `use-${steps.length}`, request });
-  }
+/** Asks for permission, and then does the step. Returns whether it worked. */
+async function useStep({ name, tool, input }, tool_use_id) {
+  const question = { tool_name: name, input, tool_use_id };
+  const answer = await callApp(option('permission-prompt-tool').split('__')[2], question);
+  if (JSON.parse(answer.text).behavior !== 'allow') return false;
+  if (tool) return (await callApp(tool, input)).succeeded;
   mkdirSync(path.dirname(input.file_path), { recursive: true });
   writeFileSync(input.file_path, input.content);
-  return finishStep(true);
+  return true;
 }
 
-function finishStep(succeeded) {
-  const tool_use_id = `tool-${steps.length}`;
-  steps.shift();
-  send({
-    type: 'user',
-    session_id,
-    parent_tool_use_id: null,
-    message: {
-      role: 'user',
-      content: [{ type: 'tool_result', tool_use_id, is_error: !succeeded, content: '' }],
-    },
-  });
-  if (steps.length > 0) return askNext();
+async function useSteps(steps) {
+  let succeeded = false;
+  for (const [index, step] of steps.entries()) {
+    const id = `tool-${index}`;
+    say({ type: 'tool_use', id, name: step.name, input: step.input });
+    succeeded = await useStep(step, id);
+    send({
+      type: 'user',
+      session_id,
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: id, is_error: !succeeded, content: '' }],
+      },
+    });
+  }
   finish(
     succeeded
       ? `I ${isResumed ? 'continued and ' : ''}wrote it. Skills: ${skills}`
@@ -125,24 +127,7 @@ function breakProduction() {
   }
 }
 
-for await (const line of createInterface({ input: process.stdin })) {
-  const message = JSON.parse(line);
-  if (message.type === 'control_request') {
-    const { request_id, request } = message;
-    send({ type: 'control_response', response: { subtype: 'success', request_id, response: {} } });
-    if (request.subtype === 'interrupt') process.exit(1);
-  } else if (message.type === 'user') {
-    send({ type: 'system', subtype: 'init', session_id });
-    const text = JSON.stringify(message.message.content);
-    if (text.includes('Break production')) {
-      finish(breakProduction());
-    } else {
-      steps = planSteps(text);
-      askNext();
-    }
-  } else if (message.type === 'control_response') {
-    const { request_id, response } = message.response;
-    if (request_id.startsWith('ask-')) useStep(response.behavior === 'allow');
-    else finishStep(response.mcp_response?.result?.isError !== true);
-  }
-}
+const message = await text(process.stdin);
+send({ type: 'system', subtype: 'init', session_id });
+if (message.includes('Break production')) finish(breakProduction());
+else await useSteps(planSteps(message));

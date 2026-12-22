@@ -1,9 +1,8 @@
-import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { checkSchema } from '../base/validation-store';
 import type { PermissionRequest, SessionTask, ValidationCheck } from '../ipc/index';
+import { CONSOLE_SERVER, type AgentTool } from './connector';
 
-export const CONSOLE_SERVER = 'gaf-console';
 const PREFIX = `mcp__${CONSOLE_SERVER}__`;
 
 /** A change of a task that Claude can ask for. Deploying and retiring are left to the user. */
@@ -50,51 +49,43 @@ export function readToolCall(
   }
 }
 
-/** The tools that a task's session offers to Claude, besides those of Claude Code. */
-export function createConsoleServer(handlers: {
+const statusInput = z.object({ status: statusSchema });
+const reportInput = z.object({ checks: z.array(checkSchema).min(1) });
+
+/** The tools that a task's session offers to the AI, besides its own. */
+export function createConsoleTools(handlers: {
   change: (change: TaskChange) => Promise<string>;
   saveReport: (checks: ValidationCheck[]) => Promise<void>;
-}) {
-  const answer = async (work: Promise<string>) => {
-    try {
-      return { content: [{ type: 'text' as const, text: await work }] };
-    } catch (error) {
-      const text = error instanceof Error ? error.message : String(error);
-      return { content: [{ type: 'text' as const, text }], isError: true };
-    }
-  };
-  return createSdkMcpServer({
-    name: CONSOLE_SERVER,
-    alwaysLoad: true,
-    tools: [
-      tool(
-        'register_task',
+}): AgentTool[] {
+  return [
+    {
+      name: 'register_task',
+      description:
         'Adds this session’s task to the task catalog as a draft, with the values in its ' +
-          'task-definition.md, which must exist. The user confirms it.',
-        {},
-        () => answer(handlers.change({ kind: 'register' })),
-      ),
-      tool(
-        'set_task_status',
+        'task-definition.md, which must exist. The user confirms it.',
+      input: z.object({}),
+      run: () => handlers.change({ kind: 'register' }),
+    },
+    {
+      name: 'set_task_status',
+      description:
         'Changes the status of this session’s task with the framework’s script. The user confirms ' +
-          'it. DRAFT starts an update of a deployed task. IN_DEVELOPMENT means that the user ' +
-          'approves the definition. VALIDATED needs a saved validation report without failed checks.',
-        { status: statusSchema },
-        ({ status }) => answer(handlers.change({ kind: 'status', status })),
-      ),
-      tool(
-        'save_validation_report',
+        'it. DRAFT starts an update of a deployed task. IN_DEVELOPMENT means that the user ' +
+        'approves the definition. VALIDATED needs a saved validation report without failed checks.',
+      input: statusInput,
+      run: (input) => handlers.change({ kind: 'status', ...statusInput.parse(input) }),
+    },
+    {
+      name: 'save_validation_report',
+      description:
         'Saves the result of the Phase 3 validation checklist, for the user to read. Include ' +
-          'every check, with the evidence that you found: what you ran or read, and what it ' +
-          'showed. Any later change of the task’s files makes the report outdated.',
-        { checks: z.array(checkSchema).min(1) },
-        ({ checks }) =>
-          answer(
-            handlers
-              .saveReport(checks)
-              .then(() => 'Saved. The user sees the report on the task’s page.'),
-          ),
-      ),
-    ],
-  });
+        'every check, with the evidence that you found: what you ran or read, and what it ' +
+        'showed. Any later change of the task’s files makes the report outdated.',
+      input: reportInput,
+      run: async (input) => {
+        await handlers.saveReport(reportInput.parse(input).checks);
+        return 'Saved. The user sees the report on the task’s page.';
+      },
+    },
+  ];
 }

@@ -90,13 +90,13 @@ The scripts need their packages once per workspace: `npm install --prefix <core 
 
 ## Sessions with Claude
 
-In developer mode, users can work on a task with Claude: they open the task and select Work with Claude. The Sessions screen lists all sessions, and can also start one about the whole workspace. Sessions run the user's own [Claude Code](https://code.claude.com/docs), version 2.1.353 or later, with the user's own sign-in. The app never sees or stores credentials, and it shows whether sessions use a Claude plan or are billed to an API key.
+In developer mode, users can work on a task with Claude: they open the task and select Work with Claude. The Sessions screen lists all sessions, and can also start one about the whole workspace. Sessions run the user's own [Claude Code](https://code.claude.com/docs), version 2.1.353 or later, with the user's own sign-in. It isn't part of the app or its installer: each user installs it. The app never sees or stores credentials, and it shows whether sessions use a Claude plan or are billed to an API key.
 
 - Claude Code asks before it changes files, runs commands that aren't read-only, or reaches files outside the workspace. The app passes on every question and never answers one itself. An allowed command isn't confined to the workspace.
 - Claude can only edit the task's documents until the user approves the definition, and no file of a deployed task until an update starts. Commands still need the user's permission, with a warning, because the app can't tell what a command will change.
 - Claude can ask to register the task, start an update, approve the definition, or mark the task as validated. The app checks the same rules as for its own buttons, shows what Claude wants, and runs the framework's script if the user allows it. Only the user can deploy or retire a task, or publish a library. The app refuses direct edits of the task catalog and commands that visibly start those scripts.
 - Once a task is in development, a change of its `task-definition.md` in a task's session must be approved in the app. Until then, the app refuses Claude's other changes, and the task can't move to its next lifecycle step. The app compares the file with the last approved text, so one allowed command that changes both the definition and the code is only noticed afterwards. Sessions about the whole workspace don't have this check.
-- The app warns when Claude wants to edit another task, a shared library, or core knowledge. It can't tell for every command.
+- The app warns when Claude wants to edit another task, a shared library, core knowledge, or a place outside the workspace. For commands, it only sees the paths that are written in them.
 - Claude can never change the code in `Production`, and the user can't allow it: that code only changes through a deploy. On macOS, Claude Code runs under a system rule (`sandbox-exec`) that also covers every program it starts. Windows has no such rule. There, the app refuses edits in that folder and commands that name it, and reports any production file that changed during a session.
 - Sessions use the GAF skills in `apps/desktop/plugin`. They don't load the user's or the workspace's own Claude Code settings, hooks, `CLAUDE.md` files, or MCP servers.
 - Each session is saved in the `sessions` folder of the app's data folder. Claude Code keeps its own copy, which it needs to continue a session.
@@ -108,7 +108,11 @@ To update the skills, build `gaf-plugin`, delete `apps/desktop/plugin`, and unpa
 unzip ../gaf-plugin/dist/gaf.plugin -x README.md -d apps/desktop/plugin
 ```
 
-The app includes the Claude Agent SDK, which is covered by [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) and not by this repository's license.
+The app starts Claude Code with its documented command line (`claude --print`). For permission questions and its own tools, it runs a small server that only accepts connections from this computer, with a key that changes with every message.
+
+### Adding another AI
+
+`packages/core/src/sessions` holds the sessions and their rules, and doesn't depend on Claude Code. `packages/core/src/claude` holds the connector for it. Another AI needs its own connector (see `sessions/connector.ts`) and a way to find it on the computer. A connector must ask the app before every change: an AI that can change files without asking can't be used here.
 
 ## Modes
 
@@ -135,4 +139,6 @@ The mode prevents accidental changes. It is not access control: anyone who can e
 
 ## License
 
-Apache 2.0. See [LICENSE](LICENSE).
+Apache 2.0. See [LICENSE](LICENSE). The app is provided as is, without any warranty, and you use it at your own risk.
+
+This is an independent project. It isn't made, endorsed, or supported by Anthropic. Claude Code isn't included. If you use it with this app, you need your own account or API key, and you are responsible for following [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance).

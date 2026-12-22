@@ -5,6 +5,7 @@ import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { z } from 'zod';
 import type { Environment, RunOutput } from '../adapter/types';
+import { killTree } from '../node/programs';
 
 /** How long a stopped task gets to finish by itself before it is forced to end. */
 const STOP_GRACE_MS = 5000;
@@ -74,24 +75,6 @@ export function childEnvironment(env: NodeJS.ProcessEnv, nodePath: string): Node
   const name = Object.keys(result).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
   result[name] = [path.dirname(nodePath), result[name]].filter(Boolean).join(path.delimiter);
   return result;
-}
-
-/** Ends a process and everything it started. */
-function killTree(pid: number, signal: 'SIGTERM' | 'SIGKILL'): void {
-  if (process.platform === 'win32') {
-    // Windows has no polite request for a program without a window, so this always forces it.
-    spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {
-      stdio: 'ignore',
-      windowsHide: true,
-    }).on('error', () => undefined);
-    return;
-  }
-  try {
-    // Each task leads its own process group; a negative ID means the whole group.
-    process.kill(-pid, signal);
-  } catch {
-    // Every process in the group has already ended.
-  }
 }
 
 /** Starts and stops tasks, and remembers the runs that it started. */
