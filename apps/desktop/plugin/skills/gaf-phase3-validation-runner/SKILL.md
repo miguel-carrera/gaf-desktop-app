@@ -57,7 +57,7 @@ Run `gaf-manifest-doc-consistency-auditor` checks (or inline the checks):
 
 - [ ] Every `storage_id` in `manifest.yaml` exists as a key in `storage-registry/storage-map.yaml`.
 - [ ] Every entity in `storage_dependencies[].entities[]` exists in `storage-registry/data-dictionary.yaml`.
-- [ ] All storage connections in runtime code use environment variables — no hardcoded connection strings, hosts, or ports.
+- [ ] All storage connections in runtime code use environment variables, or a git-ignored config file for local runs — no hardcoded connection strings, hosts, or ports.
 - [ ] `access_method` for each storage node matches the access method used in code (from `storage-map.yaml`).
 
 **Evidence:** List each storage_id and entity checked, and result (found / not found).
@@ -86,7 +86,9 @@ Search all runtime files for:
 Patterns to search: `password`, `secret`, `api_key`, `apikey`, `token`, `auth`, `bearer`, `private_key`, `DATABASE_URL` (as a value, not a reference to `process.env.DATABASE_URL`)
 
 - [ ] No hardcoded secrets found in any runtime file.
-- [ ] All credentials sourced via `process.env.*` from variables listed in `env-reference-test.md`.
+- [ ] All credentials come from `process.env.*` (variables listed in `env-reference-test.md`), or from a config file when the task runs locally.
+- [ ] A task that runs anywhere else (server, CI, cloud job) can get every credential from `process.env.*`.
+- [ ] Every config file that holds a secret is ignored by git (`git check-ignore <file>`).
 
 **Evidence:** List files searched and result (clean / issue found at line X).
 
@@ -108,7 +110,7 @@ Run or trace the success path end-to-end:
 
 - [ ] Task can be triggered correctly (EVENT / SCHEDULE / MANUAL per task-definition).
 - [ ] If the task has `parameters`: it works with them passed as `--name value`, and without the optional ones.
-- [ ] All env vars from `env-reference-test.md` are available in the test environment.
+- [ ] All env vars from `env-reference-test.md` are available in the test environment (or their values are in the local config file).
 - [ ] Data fetched from declared storage nodes.
 - [ ] All transformations produce the expected output format (per task-definition `OUTPUT_SPECIFICATION`).
 - [ ] Output written to correct `DESTINATION_STORAGE_ID` and `DESTINATION_ENTITY`.
@@ -124,7 +126,7 @@ Run or trace the success path end-to-end:
 Test or trace the failure path:
 
 - [ ] Missing or invalid required parameter → task fails before any work starts, with `status: failed` and a meaningful `error_message`.
-- [ ] Missing required env var → task fails fast with `status: failed` log entry and meaningful `error_message`.
+- [ ] Missing required env var or config value → task fails fast with `status: failed` log entry and meaningful `error_message`.
 - [ ] Stale or invalid data (fails `DATA_INTEGRITY_CHECK`) → task follows failure protocol from `automation-doc.md` and `manifest.yaml`.
 - [ ] Storage write failure → exception is caught, `status: failed` is written, resources are released (no connection leaks).
 - [ ] Failure protocol documented in `automation-doc.md` matches what the code actually does.

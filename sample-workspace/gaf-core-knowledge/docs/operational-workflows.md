@@ -160,8 +160,8 @@ First set the status from **APPROVED** to **IN_DEVELOPMENT** with `register-task
 - **Declarative Access:** Only use storage nodes/entities declared in manifest
 - **USoT Only:** All data must come from Unified Source of Truth
 - **Schema Validation:** Validate all writes against schemas
-- **No Hardcoded Secrets:** Use environment variables only
-- **Runtime Self-Contained:** Automations must run without core-knowledge. Use core-knowledge at build time; at runtime, use env vars for connections only. No imports or reads of core-knowledge files at runtime.
+- **No Hardcoded Secrets:** Use environment variables, or a git-ignored config file when running locally (see [3-phase-process.md](./3-phase-process.md))
+- **Runtime Self-Contained:** Automations must run without core-knowledge. Use core-knowledge at build time; at runtime, use env vars for connections (or a local config file). No imports or reads of core-knowledge files at runtime.
 
 ### Result
 
@@ -321,7 +321,7 @@ The task's status in the **Task Registry** is updated to **ACTIVE**, signaling i
 
 - ✅ Task is deployed to production (`production.status` is `ACTIVE` in the catalog)
 - ✅ Task is registered in `task-registry/task-catalog.yaml`
-- ✅ All environment variables configured (see `storage-registry/env-reference-production.md`)
+- ✅ All environment variables configured, or the config file when running locally (see `storage-registry/env-reference-production.md`)
 
 ### Step-by-Step Process
 
@@ -331,7 +331,7 @@ The task's status in the **Task Registry** is updated to **ACTIVE**, signaling i
    - Read `manifest.yaml` and `task-definition.md` from the folder in `production.location`
 
 2. **Prepare Execution:**
-   - Verify environment variables are set (from `env-reference-production.md`)
+   - Verify environment variables are set (from `env-reference-production.md`), or the config file when running locally
    - Check storage connections are accessible
    - Review task's trigger type:
      - **EVENT:** Wait for event trigger

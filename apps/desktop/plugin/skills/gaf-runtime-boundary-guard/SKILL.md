@@ -26,7 +26,7 @@ RUN TIME   → must NOT read gaf-core-knowledge (no file reads, no imports, no p
 ```
 
 Runtime code must use:
-- **Environment variables** for all connection details (from `env-reference-test.md` at build time → embedded as `process.env.VAR` at runtime)
+- **Environment variables** for all connection details (from `env-reference-test.md` at build time → embedded as `process.env.VAR` at runtime), or a git-ignored config file in the automations library when running locally
 - **Manifest fields** baked into code at build time (e.g. table names, entity ids)
 - **Runtime resources** only (database connections, APIs, object stores)
 

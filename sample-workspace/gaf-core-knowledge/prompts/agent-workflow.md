@@ -25,7 +25,7 @@ When the user asks you to **run the process**, **automate something**, or **impl
 ## Build vs. run: no runtime dependency on core-knowledge
 
 - **Build time**: Use core-knowledge (this repository) as the source of truth. Consult storage-map, data-dictionary (YAML canonical; generated MD for humans), schemas, env-reference, and templates. **Do not edit governed registry files by hand** — use `scripts/` per `docs/brain-write-policy.md`.
-- **Run time**: The automations library must run any automation **without needing core-knowledge**. Each task must be self-contained for execution. Do not import, read, or reference core-knowledge files at runtime. Use environment variables for all connection details; schema and storage knowledge must be baked into the code at build time.
+- **Run time**: The automations library must run any automation **without needing core-knowledge**. Each task must be self-contained for execution. Do not import, read, or reference core-knowledge files at runtime. Use environment variables for all connection details (or a git-ignored config file when running locally); schema and storage knowledge must be baked into the code at build time.
 
 ---
 
@@ -80,7 +80,7 @@ Before accessing any data, you must:
 
 **Restriction**: Never attempt to write to `relational_db` tables without first validating the data against the corresponding SQL schema.
 
-**Secrets**: Never hard-code API keys or database URLs. Use `storage-map.yaml` and environment variables only.
+**Secrets**: Never hard-code API keys or database URLs. Use `storage-map.yaml` with environment variables, or with a git-ignored config file when the automation runs locally. Outside a local computer, use environment variables only. See `docs/3-phase-process.md` (Critical Constraints).
 
 ---
 

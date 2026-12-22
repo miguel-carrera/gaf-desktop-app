@@ -55,7 +55,7 @@ Apply guardrails in this order. Do not skip steps.
 
 ### Guardrail 1 — Startup Env Var Validation
 
-At the very top of `run.js` (before any logic), validate that all required environment variables are set.
+At the very top of `run.js` (before any logic), validate that all required environment variables are set. If a value can also come from a config file (local runs only), check that one of the two provides it.
 
 Required env vars come from `storage-registry/env-reference-test.md` for each `storage_id` declared in `manifest.yaml`.
 
@@ -217,7 +217,7 @@ Search all files in the task folder for any reference to:
 - `templates/`, `schemas/` (as file paths at runtime)
 
 If found: remove the reference and replace with:
-- Environment variables (for connection details)
+- Environment variables (for connection details), or a git-ignored config file when running locally
 - Hardcoded constants derived at build time from the schema/manifest
 - Config from `manifest.yaml` fields already embedded at build time
 

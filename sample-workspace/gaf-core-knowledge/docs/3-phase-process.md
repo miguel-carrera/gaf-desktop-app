@@ -84,8 +84,11 @@ During this phase, the developer or AI must follow the **4-Step Protocol** as th
 - **Declarative Access:** Implementation is strictly limited to the storage nodes and entities declared in the manifest. Never access data sources not listed in `storage_dependencies`.
 - **USoT Only:** The automation must rely solely on the Unified Source of Truth. No shadow data or local files.
 - **Schema Validation:** Before writing to any storage, validate payloads against `schemas/db-tables.sql` and `storage-registry/data-dictionary.yaml`.
-- **No Hardcoded Secrets:** All credentials must come from environment variables via `env-reference-test.md` or `env-reference-production.md`.
-- **Runtime Self-Contained:** The automation must run without core-knowledge. Use core-knowledge at build time only. At runtime, use env vars for connections; do not import or read core-knowledge files.
+- **No Hardcoded Secrets:** Never put credentials in code or commit them to git. Where they come from depends on where the automation runs:
+  - **Locally (your own computer):** environment variables, or a config file that git ignores, such as a shared client's `config.json`. Check that git ignores the file before you put a secret in it.
+  - **Anywhere else (server, CI, cloud job):** environment variables only. A secret manager can supply them.
+  - The variable names are listed in `env-reference-test.md` and `env-reference-production.md`.
+- **Runtime Self-Contained:** The automation must run without core-knowledge. Use core-knowledge at build time only. At runtime, use env vars for connections (or a local config file, as above); do not import or read core-knowledge files.
 
 ### Automation Runtime and Language
 
@@ -121,7 +124,7 @@ All code is implemented in: `Test/{task_id}/` (relative to automations library r
 - [ ] Code uses only declared storage nodes/entities from manifest
 - [ ] All data access references storage-map.yaml
 - [ ] Schema validation implemented before writes
-- [ ] No hardcoded secrets (all via env vars)
+- [ ] No hardcoded secrets (env vars, or a git-ignored config file when running locally)
 - [ ] Automation doc created and complete
 - [ ] Code tested in test environment
 
@@ -147,9 +150,10 @@ Every automation must pass these checks before deployment:
 
 #### 2. Security Check
 
-- [ ] **Secrets:** Are all keys using environment variables? (No hardcoded keys found)
+- [ ] **Secrets:** Do all keys come from environment variables, or from a git-ignored config file when running locally? (No hardcoded keys found)
   - Verify: Search codebase for API keys, passwords, connection strings
-  - Check: All credentials sourced from `env-reference-test.md` or `env-reference-production.md`
+  - Check: All credentials are listed in `env-reference-test.md` or `env-reference-production.md`
+  - Check: Any config file that holds a secret is ignored by git (`git check-ignore <file>`)
 - [ ] **Scope:** Does the automation have access to ONLY the entities declared in its manifest?
   - Verify: No "ghost data" access (see Declarative Access in `docs/concepts.md`)
   - Check: All storage_dependencies in manifest match actual code usage

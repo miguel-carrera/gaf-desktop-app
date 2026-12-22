@@ -1,6 +1,6 @@
 # Environment Reference - Production Environment
 
-**TEMPLATE:** Required environment variables and access methods for each storage node in `storage-map.yaml` for the **production environment**. Customize env var names to match your project's `storage-map.yaml` (e.g. `host_env_var`, `bucket_env_var`). Set these in the production environment where automations and agents run; never hard-code values in code or in this repo.
+**TEMPLATE:** Required environment variables and access methods for each storage node in `storage-map.yaml` for the **production environment**. Customize env var names to match your project's `storage-map.yaml` (e.g. `host_env_var`, `bucket_env_var`). Set these in the production environment where automations and agents run; never hard-code values in code or in this repo. When an automation runs locally, a git-ignored config file can hold them instead (see `docs/3-phase-process.md`).
 
 ---
 

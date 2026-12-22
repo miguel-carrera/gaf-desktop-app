@@ -9,7 +9,7 @@ All paths in this library are relative to the library root (the folder that cont
 ## Build vs. Run: No Runtime Dependency on core-knowledge
 
 - **Build time**: When *building* an automation, use core-knowledge as the source of truth. Consult storage-map, data-dictionary.yaml (generated `.md` for humans), schemas, env-reference, and templates. Governed Brain files are updated via core-knowledge `scripts/` only.
-- **Run time**: The automations library must be able to **run any automation without needing core-knowledge**. Each task folder must be self-contained for execution. Connection details come from environment variables (set per env-reference). Do not import, read, or reference core-knowledge files at runtime.
+- **Run time**: The automations library must be able to **run any automation without needing core-knowledge**. Each task folder must be self-contained for execution. Connection details come from environment variables (set per env-reference), or from a git-ignored config file when running locally. Do not import, read, or reference core-knowledge files at runtime.
 
 ## Root folder structure
 
@@ -51,7 +51,7 @@ Published shared libraries use the `<name>_v<n.n.n>` naming convention (for exam
 
 ## For AI agents
 
-1. **Build self-contained automations**: Use core-knowledge during build, but ensure the automation runs without it. No runtime reads of storage-map, schemas, or any core-knowledge files. Use env vars for all connection details.
+1. **Build self-contained automations**: Use core-knowledge during build, but ensure the automation runs without it. No runtime reads of storage-map, schemas, or any core-knowledge files. Use env vars for all connection details, or a git-ignored config file when running locally. Never put secrets in code.
 2. **Create new automations** in `Test/{task_id}/` only. Never create tasks directly in Production.
 3. **Shared code** belongs in `shared/`. Reference it from task implementations; do not duplicate.
 4. **Logs** should be written to `logs/` (or the path in `AUTOMATION_LOG_DIR`). Log field semantics come from the `file_log` entity in core-knowledge `data-dictionary.yaml` (at build time).

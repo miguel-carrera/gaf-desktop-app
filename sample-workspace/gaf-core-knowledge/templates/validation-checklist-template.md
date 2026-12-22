@@ -12,7 +12,7 @@
 - [ ] **SCHEMA_COMPLIANCE**: Does the output match `schemas/db-tables.sql` and entity definitions in `storage-registry/data-dictionary.yaml` (PASS/FAIL)
 
 ## 2. SECURITY_CHECK
-- [ ] **SECRETS**: Are all keys using `env_vars`? (No hardcoded keys found)
+- [ ] **SECRETS**: Do all keys come from `env_vars`, or from a git-ignored config file when running locally? (No hardcoded keys found)
 - [ ] **SCOPE**: Does the automation have access to ONLY the entities declared in its manifest?
 
 ## 3. PERFORMANCE_BENCHMARK
