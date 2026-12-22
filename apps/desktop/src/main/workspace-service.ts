@@ -1,11 +1,19 @@
-import { BaseAdapter, type RunManager, type SettingsStore } from '@gaf/console-core';
+import {
+  BaseAdapter,
+  createWorkspace,
+  findNode,
+  type RunManager,
+  type SettingsStore,
+} from '@gaf/console-core';
 import type {
   AppMode,
   ChangeKind,
+  NewWorkspace,
   TierAdapter,
   Workspace,
   WorkspaceState,
 } from '@gaf/console-core/ipc';
+import { net } from 'electron';
 
 /** Keeps one adapter open, for the active workspace, and watches its files. */
 export class WorkspaceService {
@@ -39,6 +47,16 @@ export class WorkspaceService {
   async add(workspace: Omit<Workspace, 'id'>): Promise<WorkspaceState> {
     await this.settings.addWorkspace(workspace);
     return this.#openActive();
+  }
+
+  async create(workspace: NewWorkspace): Promise<WorkspaceState> {
+    const node = await findNode({ savedPath: this.settings.settings.nodePath });
+    if (!node.path || !node.supported) {
+      throw new Error(node.problem ?? 'Node is needed to create a workspace.');
+    }
+    // Electron's own fetch uses the system's proxy settings.
+    const fetch = (url: string, options: { signal: AbortSignal }) => net.fetch(url, options);
+    return this.add(await createWorkspace(workspace, { nodePath: node.path, fetch }));
   }
 
   async remove(id: string): Promise<WorkspaceState> {

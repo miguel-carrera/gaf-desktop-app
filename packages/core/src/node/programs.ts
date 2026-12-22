@@ -11,7 +11,12 @@ export interface ProgramResult {
 }
 
 /** Runs a program that is expected to print something and end quickly. Never throws. */
-export function run(file: string, args: string[], env: NodeJS.ProcessEnv): Promise<ProgramResult> {
+export function run(
+  file: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  timeoutMs = TIMEOUT_MS,
+): Promise<ProgramResult> {
   return new Promise((resolve) => {
     const child = spawn(file, args, {
       env,
@@ -29,7 +34,7 @@ export function run(file: string, args: string[], env: NodeJS.ProcessEnv): Promi
       child.kill('SIGKILL');
       child.stdout.destroy();
       finish();
-    }, TIMEOUT_MS);
+    }, timeoutMs);
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => (output += chunk));
     child.on('error', () => finish());
     child.on('close', (code) => finish({ succeeded: code === 0, output }));

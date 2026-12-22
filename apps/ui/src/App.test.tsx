@@ -320,6 +320,39 @@ it('adds the first workspace', async () => {
   });
 });
 
+it('creates a workspace', async () => {
+  const createWorkspace = vi
+    .fn<Window['gaf']['createWorkspace']>()
+    .mockRejectedValueOnce(new Error('This folder already exists: /docs/shop'))
+    .mockResolvedValue({ workspaces: [shop], activeWorkspaceId: 'shop' });
+  renderApp({
+    ...developer,
+    getWorkspaces: () => Promise.resolve({ workspaces: [] }),
+    chooseFolder: () => Promise.resolve('/docs'),
+    createWorkspace,
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Create a new one' }));
+  const create = screen.getByRole('button', { name: 'Create workspace' });
+  fireEvent.click(create);
+  expect(screen.getByRole('alert').textContent).toContain('choose where');
+  expect(createWorkspace).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: ' Shop ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Choose folder' }));
+  expect(await screen.findByText('/docs')).toBeDefined();
+  fireEvent.click(create);
+  expect(await screen.findByText(/already exists/)).toBeDefined();
+  fireEvent.click(create);
+  expect(await shownTasks()).toHaveLength(3);
+  expect(createWorkspace).toHaveBeenLastCalledWith({ name: 'Shop', parentPath: '/docs' });
+});
+
+it('offers to create a workspace only in developer mode', async () => {
+  renderApp({ getWorkspaces: () => Promise.resolve({ workspaces: [] }) });
+  await screen.findByText('Add a workspace');
+  expect(screen.queryByRole('button', { name: 'Create a new one' })).toBeNull();
+});
+
 it('switches between workspaces and removes them', async () => {
   const listTasks = vi
     .fn<Window['gaf']['listTasks']>()

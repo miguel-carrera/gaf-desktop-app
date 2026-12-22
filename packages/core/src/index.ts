@@ -30,4 +30,5 @@ export { findUnfinishedRun } from './runs/merge';
 export { RunManager, type ConsoleRun } from './runs/run-manager';
 export { resolveInside } from './paths';
 export { checkWorkspace } from './workspace/check';
+export { createWorkspace } from './workspace/create';
 export { SettingsStore, type Settings } from './workspace/settings';

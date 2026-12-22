@@ -47,6 +47,7 @@ export function registerIpcHandlers(
     return filePaths[0] ?? null;
   });
   handle('workspaces:add', (workspace) => workspaces.add(workspace));
+  handle('workspaces:create', (workspace) => workspaces.create(workspace));
   handle('workspaces:remove', (id) => workspaces.remove(id));
   handle('workspaces:activate', (id) => workspaces.activate(id));
 

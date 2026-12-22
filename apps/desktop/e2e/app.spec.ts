@@ -1,5 +1,15 @@
 import type { GafApi } from '@gaf/console-core/ipc';
-import { access, appendFile, chmod, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  appendFile,
+  chmod,
+  cp,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
@@ -40,6 +50,32 @@ test('opens the window and completes an IPC round trip', async () => {
 
   await expect(page.getByRole('heading', { name: 'Welcome to GAF Console' })).toBeVisible();
   await expect(page.getByText(`Version ${version}`)).toBeVisible();
+});
+
+test('creates a workspace only in developer mode, and leaves nothing behind if it fails', async () => {
+  const create = async () => {
+    const page = await app.firstWindow();
+    await page.waitForLoadState();
+    return page.evaluate(
+      (parentPath) =>
+        (window as unknown as { gaf: GafApi }).gaf
+          .createWorkspace({ name: 'New shop', parentPath })
+          .then(() => 'created', String),
+      userData,
+    );
+  };
+  expect(await create()).toContain('only available in developer mode');
+  await app.close();
+
+  await writeFile(path.join(userData, 'config.json'), '{ "mode": "developer" }');
+  await launch();
+  // Without a real download, which would make this test depend on GitHub.
+  await app.evaluate(({ net }) => {
+    net.fetch = () => Promise.resolve(new Response('', { status: 503 }));
+  });
+  expect(await create()).toContain('GitHub answered with 503');
+  const left = (await readdir(userData)).filter((name) => name.includes('new-shop'));
+  expect(left).toEqual([]);
 });
 
 test('adds a workspace and lists its tasks for each mode', async () => {

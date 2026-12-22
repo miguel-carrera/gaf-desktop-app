@@ -4,6 +4,13 @@
 
 export type Environment = 'test' | 'production';
 
+/** What the user enters to create a workspace. */
+export interface NewWorkspace {
+  name: string;
+  /** The folder in which the workspace gets its own new folder. */
+  parentPath: string;
+}
+
 export interface Workspace {
   id: string;
   name: string;

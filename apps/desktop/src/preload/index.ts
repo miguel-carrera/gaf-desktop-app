@@ -22,6 +22,7 @@ const api: GafApi = {
   getWorkspaces: () => invoke('workspaces:get'),
   chooseFolder: () => invoke('workspaces:choose-folder'),
   addWorkspace: (workspace) => invoke('workspaces:add', workspace),
+  createWorkspace: (workspace) => invoke('workspaces:create', workspace),
   removeWorkspace: (id) => invoke('workspaces:remove', id),
   activateWorkspace: (id) => invoke('workspaces:activate', id),
 

@@ -1,4 +1,9 @@
-import type { AppConfigState, Workspace, WorkspaceState } from '@gaf/console-core/ipc';
+import type {
+  AppConfigState,
+  NewWorkspace,
+  Workspace,
+  WorkspaceState,
+} from '@gaf/console-core/ipc';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { errorText } from '@/lib/format';
@@ -35,6 +40,20 @@ function FolderField({
   );
 }
 
+function NameField({ value, onChange }: { value: string; onChange: (name: string) => void }) {
+  return (
+    <label className="block space-y-1 text-sm">
+      <span className="font-medium">Name</span>
+      <input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="My company"
+        className="border-input focus-visible:ring-ring block h-9 w-full rounded-md border bg-transparent px-3 outline-none focus-visible:ring-2"
+      />
+    </label>
+  );
+}
+
 function AddWorkspace({ onOpened }: { onOpened: () => void }) {
   const [name, setName] = useState('');
   const [brainPath, setBrainPath] = useState('');
@@ -58,15 +77,7 @@ function AddWorkspace({ onOpened }: { onOpened: () => void }) {
   return (
     <form onSubmit={submit} className="space-y-5 rounded-lg border p-5">
       <h2 className="font-medium">Add a workspace</h2>
-      <label className="block space-y-1 text-sm">
-        <span className="font-medium">Name</span>
-        <input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="My company"
-          className="border-input focus-visible:ring-ring block h-9 w-full rounded-md border bg-transparent px-3 outline-none focus-visible:ring-2"
-        />
-      </label>
+      <NameField value={name} onChange={setName} />
       <FolderField
         label="Core knowledge folder"
         hint="Usually named gaf-core-knowledge."
@@ -86,6 +97,51 @@ function AddWorkspace({ onOpened }: { onOpened: () => void }) {
       )}
       <Button type="submit" disabled={add.isPending}>
         Add workspace
+      </Button>
+    </form>
+  );
+}
+
+function CreateWorkspace({ onOpened }: { onOpened: () => void }) {
+  const [name, setName] = useState('');
+  const [parentPath, setParentPath] = useState('');
+  const [incomplete, setIncomplete] = useState(false);
+  const create = useWorkspaceAction((workspace: NewWorkspace) =>
+    window.gaf.createWorkspace(workspace),
+  );
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const complete = Boolean(name.trim() && parentPath);
+    setIncomplete(!complete);
+    if (complete) create.mutate({ name: name.trim(), parentPath }, { onSuccess: onOpened });
+  };
+  const problem = incomplete
+    ? 'Enter a name and choose where to create the workspace.'
+    : create.error && errorText(create.error);
+
+  return (
+    <form onSubmit={submit} className="space-y-5 rounded-lg border p-5">
+      <div className="space-y-1">
+        <h2 className="font-medium">Create a workspace</h2>
+        <p className="text-muted-foreground text-sm">
+          For a new project. The app downloads the latest version of the framework from GitHub.
+        </p>
+      </div>
+      <NameField value={name} onChange={setName} />
+      <FolderField
+        label="Where to create it"
+        hint="The app creates a new folder here, named after the workspace."
+        value={parentPath}
+        onChoose={setParentPath}
+      />
+      {problem && (
+        <p role="alert" className="text-destructive text-sm whitespace-pre-line">
+          {problem}
+        </p>
+      )}
+      <Button type="submit" disabled={create.isPending}>
+        {create.isPending ? 'Creating workspace…' : 'Create workspace'}
       </Button>
     </form>
   );
@@ -132,6 +188,7 @@ export function WorkspacesScreen({
   const remove = useWorkspaceAction((id: string) => window.gaf.removeWorkspace(id));
   const error = activate.error ?? remove.error;
   const isEmpty = state.workspaces.length === 0;
+  const [isCreating, setIsCreating] = useState(false);
 
   return (
     <div className="mx-auto w-full max-w-xl space-y-6">
@@ -188,7 +245,22 @@ export function WorkspacesScreen({
         </section>
       )}
 
-      <AddWorkspace onOpened={onOpened} />
+      {config.mode === 'developer' && (
+        <div role="group" aria-label="New or existing workspace" className="flex gap-2">
+          {[false, true].map((isNew) => (
+            <Button
+              key={String(isNew)}
+              variant={isNew === isCreating ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={isNew === isCreating}
+              onClick={() => setIsCreating(isNew)}
+            >
+              {isNew ? 'Create a new one' : 'Add an existing one'}
+            </Button>
+          ))}
+        </div>
+      )}
+      {isCreating ? <CreateWorkspace onOpened={onOpened} /> : <AddWorkspace onOpened={onOpened} />}
       <NodeSettings />
 
       <footer className="text-muted-foreground space-y-1 text-xs">

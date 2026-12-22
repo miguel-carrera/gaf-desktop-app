@@ -43,7 +43,7 @@ export function isSameOrigin(url: string, trustedUrl: string): boolean {
   return actual.protocol === trusted.protocol && actual.host === trusted.host;
 }
 
-const DEVELOPER_CHANNELS = ['actions:', 'claude:', 'sessions:', 'tools:'];
+const DEVELOPER_CHANNELS = ['actions:', 'claude:', 'sessions:', 'tools:', 'workspaces:create'];
 
 /** Channels that change the workspace only work in developer mode, whatever the UI shows. */
 export function isChannelAllowed(channel: IpcChannel, mode: AppMode): boolean {

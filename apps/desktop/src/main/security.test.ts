@@ -47,10 +47,12 @@ describe('isChannelAllowed', () => {
       'claude:get',
       'sessions:start',
       'tools:get',
+      'workspaces:create',
     ] as const) {
       expect(isChannelAllowed(channel, 'readonly')).toBe(false);
       expect(isChannelAllowed(channel, 'developer')).toBe(true);
     }
     expect(isChannelAllowed('runs:start', 'readonly')).toBe(true);
+    expect(isChannelAllowed('workspaces:add', 'readonly')).toBe(true);
   });
 });

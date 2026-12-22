@@ -82,7 +82,16 @@ Validation reports are in `validations.json` in the app's data folder, so they b
 
 The app can also register a folder that isn't in the catalog, move tasks through their lifecycle, deploy them, and publish shared libraries. It does this only by running the workspace's own scripts in `gaf-core-knowledge/scripts`, and it shows each command for confirmation first. Every such change is recorded in `actions.jsonl` in the app's data folder.
 
-The scripts need their packages once per workspace: `npm install --prefix <core knowledge folder>/scripts`.
+The scripts need their packages once per workspace: `npm install --prefix <core knowledge folder>/scripts`. A workspace that the app created already has them.
+
+### Creating a workspace
+
+In developer mode, **Workspaces** > **Create a new one** makes a workspace for a new project. The user enters a name and chooses where to create it. This needs Node and an internet connection, but not Git.
+
+- The app downloads the latest `main` version of [gaf-core-knowledge](https://github.com/miguel-carrera/gaf-core-knowledge) and [gaf-automations-library](https://github.com/miguel-carrera/gaf-automations-library), and puts both in a new folder. "My shop" becomes `my-shop/my-shop-core-knowledge` and `my-shop/my-shop-automations-library`.
+- It sets the library's folder name in `project-config.yaml`, creates the `logs` folders, a `package.json`, and the log writer's `config.json`, and installs the packages of the framework's scripts with npm. If npm fails, the workspace is still created, and the app shows the command when it needs a script.
+- It never uses a folder that already exists. If something else fails, it leaves nothing behind.
+- The new folders aren't Git repositories. Config files with keys are left to the user.
 
 ## Running tasks
 

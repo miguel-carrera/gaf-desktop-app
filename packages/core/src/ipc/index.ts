@@ -7,6 +7,7 @@ import type {
   ActionRecord,
   ChangeKind,
   Environment,
+  NewWorkspace,
   Registry,
   RunFilter,
   RunOutput,
@@ -213,6 +214,7 @@ export interface IpcContract {
   'workspaces:get': { args: []; result: WorkspaceState };
   'workspaces:choose-folder': { args: []; result: string | null };
   'workspaces:add': { args: [workspace: Omit<Workspace, 'id'>]; result: WorkspaceState };
+  'workspaces:create': { args: [workspace: NewWorkspace]; result: WorkspaceState };
   'workspaces:remove': { args: [id: string]; result: WorkspaceState };
   'workspaces:activate': { args: [id: string]; result: WorkspaceState };
   'tasks:list': { args: []; result: TaskList };
@@ -281,6 +283,8 @@ export interface GafApi {
   chooseFolder(): Promise<string | null>;
   /** Adds a workspace and makes it active. Fails if the folders aren't valid. */
   addWorkspace(workspace: Omit<Workspace, 'id'>): Promise<WorkspaceState>;
+  /** Creates a workspace in a new folder and makes it active. Developer mode only. */
+  createWorkspace(workspace: NewWorkspace): Promise<WorkspaceState>;
   /** Forgets a workspace without touching its files. */
   removeWorkspace(id: string): Promise<WorkspaceState>;
   activateWorkspace(id: string): Promise<WorkspaceState>;
