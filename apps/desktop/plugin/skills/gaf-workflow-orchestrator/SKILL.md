@@ -80,7 +80,7 @@ The following files in `gaf-core-knowledge/` are **governed** and must never be 
 
 | File | Script to use (from core-knowledge root) |
 |---|---|
-| `task-registry/task-catalog.yaml` | `node scripts/register-task.js <task-payload.json>` |
+| `task-registry/task-catalog.yaml` | `node scripts/register-task.js <task-payload.json>` (give up an update: `cancel-update.js <task_id>`) |
 | `storage-registry/storage-map.yaml` | `node scripts/register-storage-node.js <payload.json>` |
 | `storage-registry/data-dictionary.yaml` | `node scripts/register-entity.js <payload.json>` |
 | `storage-registry/data-dictionary.md` | Generated — run `node scripts/render-data-dictionary.js` |
@@ -143,7 +143,7 @@ first change to a task's files, read its status in `task-catalog.yaml`:
 | `APPROVED` | Set `IN_DEVELOPMENT`, then start Phase 2. |
 | `IN_DEVELOPMENT` | Nothing to set. |
 | `VALIDATED` | Set `IN_DEVELOPMENT`. Phase 3 must be run again before a deploy. |
-| `ACTIVE` | Set `DRAFT` with `"environment": "test"` to start an update, and raise `VERSION`. Then follow all phases. Change only the copy in `Test/`; if there is none, copy it from `Production/` first. Production keeps running the old version until the deploy. |
+| `ACTIVE` | Set `DRAFT` with `"environment": "test"` to start an update, and raise `VERSION`. Then follow all phases. Change only the copy in `Test/`; if there is none, copy it from `Production/` first. Production keeps running the old version until the deploy, and the catalog keeps it in the task's `production` record. |
 | `DEPRECATED` | Stop. The task is retired. |
 
 Set it from the core-knowledge root. The script updates `task-catalog.yaml` and `task-definition.md`:
@@ -152,6 +152,12 @@ Set it from the core-knowledge root. The script updates `task-catalog.yaml` and 
 # task-status.json: { "task_id": "{task_id}", "status": "IN_DEVELOPMENT" }
 node scripts/register-task.js task-status.json
 ```
+
+- **Is it live?** Read `production.status` and `production.version` in the catalog, not `status`: during an
+  update, `status` is about the copy in `Test/`.
+- **Giving up an update:** run `node scripts/cancel-update.js {task_id}`. Never set `ACTIVE` by hand; the
+  script refuses it.
+- **Retiring a task:** set `DEPRECATED`. This also retires the live version.
 
 **In the GAF Console app** (the session has a `set_task_status` tool), use that tool instead of the
 script and follow the status note in the user's message. The app itself detects changes to a

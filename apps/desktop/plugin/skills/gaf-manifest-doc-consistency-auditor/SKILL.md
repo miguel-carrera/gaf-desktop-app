@@ -133,8 +133,9 @@ Read `task-registry/task-catalog.yaml`:
 
 - Confirm `task_id` entry exists.
 - Confirm `storage_dependencies` in catalog summarizes what is in `manifest.yaml`.
-- Confirm `environment` matches the folder being audited (`test` or `production`).
-- Confirm `status` is consistent with `task-definition.md` `STATUS` field.
+- When auditing the folder in the entry's `location`: confirm `environment` matches it (`test` or `production`), and `status` matches `STATUS` in its `task-definition.md`.
+- When auditing `Production/` while an update is in progress (`location` is in `Test/`): compare with the `production` record instead. `production.status` and `production.version` must match `STATUS` and `VERSION` in `Production/{task_id}/task-definition.md`. The other catalog fields are about the update, so don't compare them.
+- A task folder in `Production/` without a `production` record → **Warning**. The next `register-task.js` update adds it.
 
 Missing catalog entry → **Warning** if in Test, **Critical** if in Production.
 

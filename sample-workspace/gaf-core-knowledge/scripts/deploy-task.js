@@ -4,7 +4,8 @@
  * The task must have status VALIDATED in task-registry/task-catalog.yaml.
  * 1. Copies the task folder from Test/ to Production/
  * 2. Sets STATUS to ACTIVE in task-definition.md
- * 3. Updates the task entry in task-registry/task-catalog.yaml (status ACTIVE, environment production)
+ * 3. Updates the task entry in task-registry/task-catalog.yaml (status ACTIVE, environment production),
+ *    and its production record: the version that is live, and since when
  * See docs/operational-workflows.md §4 (Deploy to Production).
  */
 
@@ -15,8 +16,8 @@ const {
   AUTOMATIONS_LIBRARY_PATH,
   AUTOMATIONS_LIBRARY,
 } = require('./config.js');
-const { registerOrUpdateTask, getCatalogStatus } = require('./register-task.js');
-const { setTaskDefinitionStatus } = require('./lib/task-definition.js');
+const { registerOrUpdateTask, getCatalogEntry } = require('./register-task.js');
+const { setTaskDefinitionStatus, readTaskDefinitionVersion } = require('./lib/task-definition.js');
 
 const { TEST_DIR, PRODUCTION_DIR, SHARED_DIR } = AUTOMATIONS_LIBRARY;
 
@@ -85,7 +86,8 @@ function main() {
     process.exit(1);
   }
 
-  const status = getCatalogStatus(taskId);
+  const entry = getCatalogEntry(taskId);
+  const status = entry?.status;
   if (status !== 'VALIDATED') {
     console.error(
       'Deploy aborted. The task must have status VALIDATED in the task catalog, but ' +
@@ -125,11 +127,16 @@ function main() {
     console.warn('No task-definition.md found in destination; remember to set STATUS to ACTIVE.');
   }
 
+  const version = readTaskDefinitionVersion(taskDefPath) || entry.version;
+  const location = PRODUCTION_DIR + '/' + taskId;
   registerOrUpdateTask(
-    { task_id: taskId, status: 'ACTIVE', environment: 'production' },
-    { addIfNew: false }
+    { task_id: taskId, status: 'ACTIVE', environment: 'production', version, location },
+    {
+      addIfNew: false,
+      production: { status: 'ACTIVE', version, location, deployed_at: new Date().toISOString() },
+    }
   );
-  console.log('Updated task registry: status ACTIVE, environment production');
+  console.log('Updated task registry: status ACTIVE, environment production, version ' + version);
 }
 
 main();

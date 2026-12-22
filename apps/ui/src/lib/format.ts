@@ -27,6 +27,7 @@ export const ISSUE_LABELS: Record<IssueCode, string> = {
   'missing-folder': 'Folder is missing',
   'missing-library': 'Shared library is missing',
   'not-in-catalog': 'Not in the catalog',
+  'production-mismatch': 'Production doesn’t match the catalog',
   'status-mismatch': 'Statuses don’t match',
   'unknown-status': 'Unknown status',
   'unpublished-library': 'Uses an unpublished library',

@@ -4,6 +4,10 @@
  * Pass task data as a JSON file. For a new task, all required fields are needed.
  * For an existing task_id, only include fields you want to update (partial data).
  * When status is included, STATUS in the task's task-definition.md is updated too.
+ *
+ * status, version, environment, and location describe the version that is being worked on. What is
+ * live is in the entry's `production` record, which only deploy-task.js writes. It stays the same
+ * while an update is in progress.
  * See docs/operational-workflows.md §1 (Register) and §4 (Deploy) for the full process.
  */
 
@@ -15,7 +19,11 @@ const {
   AUTOMATIONS_LIBRARY_PATH,
   AUTOMATIONS_LIBRARY,
 } = require('./config.js');
-const { setTaskDefinitionStatus } = require('./lib/task-definition.js');
+const {
+  setTaskDefinitionStatus,
+  readTaskDefinitionField,
+  readTaskDefinitionVersion,
+} = require('./lib/task-definition.js');
 
 const { TEST_DIR, PRODUCTION_DIR } = AUTOMATIONS_LIBRARY;
 
@@ -131,6 +139,10 @@ function validatePayloadForNew(payload) {
 }
 
 function validatePayloadFields(payload) {
+  if (payload.production !== undefined) {
+    console.error('production is written by deploy-task.js and can\'t be set here.');
+    process.exit(1);
+  }
   if (payload.status !== undefined && !STATUS_VALUES.includes(payload.status)) {
     console.error('status must be one of:', STATUS_VALUES.join(', '));
     process.exit(1);
@@ -180,10 +192,31 @@ function mergeIntoEntry(existing, payload) {
   return merged;
 }
 
+/** A task's entry in the catalog, or undefined when the task is not registered. */
+function getCatalogEntry(taskId) {
+  const catalog = YAML.parse(fs.readFileSync(TASK_CATALOG_PATH, 'utf8'));
+  return catalog?.registered_tasks?.[taskId];
+}
+
 /** Status of a task in the catalog, or undefined when the task is not registered. */
 function getCatalogStatus(taskId) {
-  const catalog = YAML.parse(fs.readFileSync(TASK_CATALOG_PATH, 'utf8'));
-  return catalog?.registered_tasks?.[taskId]?.status;
+  return getCatalogEntry(taskId)?.status;
+}
+
+/**
+ * The production record for an entry that has none, because it was deployed before the catalog kept
+ * one. Taken from the Production folder, which is what runs.
+ */
+function findProduction(taskId, entry) {
+  const location = formatLocation(PRODUCTION_DIR, taskId);
+  const folder = path.join(AUTOMATIONS_LIBRARY_PATH, location);
+  if (!fs.existsSync(folder)) return undefined;
+  const taskDefPath = path.join(folder, 'task-definition.md');
+  const status =
+    readTaskDefinitionField(taskDefPath, 'STATUS') ||
+    (entry?.environment === 'production' ? entry.status : undefined);
+  if (status !== 'ACTIVE' && status !== 'DEPRECATED') return undefined;
+  return { status, version: readTaskDefinitionVersion(taskDefPath) || entry?.version, location };
 }
 
 /** Path of the task-definition.md in the task's folder, or null if there is none (yet). */
@@ -198,11 +231,11 @@ function findTaskDefinition(location) {
 /**
  * Add or update a task in the catalog from a payload object.
  * @param {object} payload - Task data (full for new, partial for update).
- * @param {{ addIfNew?: boolean }} options - addIfNew: if false, do nothing when task_id is not in catalog (default true).
+ * @param {{ addIfNew?: boolean, production?: object }} options - addIfNew: if false, do nothing when task_id is not in catalog (default true). production: the record of what is live; only for deploy-task.js and cancel-update.js.
  * @returns {{ updated: boolean, taskId: string, isUpdate?: boolean, updatedDefinition?: string }} - updated: whether the catalog was written; taskId: the task_id; isUpdate: true if existing task was updated; updatedDefinition: the task-definition.md whose STATUS changed, if any.
  */
 function registerOrUpdateTask(payload, options = {}) {
-  const { addIfNew = true } = options;
+  const { addIfNew = true, production } = options;
   const taskId = payload.task_id && typeof payload.task_id === 'string' ? payload.task_id.trim() : null;
   if (!taskId) {
     throw new Error('Payload must include task_id (string).');
@@ -222,13 +255,32 @@ function registerOrUpdateTask(payload, options = {}) {
 
   if (isUpdate) {
     validatePayloadFields(payload);
-    const entry = mergeIntoEntry(catalog.registered_tasks[taskId], payload);
+    const existing = catalog.registered_tasks[taskId];
+    if (payload.status === 'ACTIVE' && existing.status !== 'ACTIVE' && !production) {
+      console.error('A task becomes ACTIVE only by deploying it: node scripts/deploy-task.js ' + taskId);
+      console.error('To give up an update of a deployed task: node scripts/cancel-update.js ' + taskId);
+      process.exit(1);
+    }
+    const entry = mergeIntoEntry(existing, payload);
+    // Before the status changes, so that starting an update can't lose what is live.
+    entry.production = production || existing.production || findProduction(taskId, existing);
+    if (TEST_LIFECYCLE_STATUSES.has(payload.status) && payload.environment === undefined) {
+      entry.environment = 'test';
+    }
+    if (payload.status === 'DEPRECATED' && entry.production) {
+      // Retires the live version, also in the middle of an update.
+      entry.production = { ...entry.production, status: 'DEPRECATED' };
+      entry.version = entry.production.version;
+      entry.environment = 'production';
+      entry.location = entry.production.location;
+    }
     catalog.registered_tasks[taskId] = entry;
   } else if (!addIfNew) {
     return { updated: false, taskId, isUpdate: false };
   } else {
     validatePayloadForNew(payload);
     const entry = buildEntry(payload);
+    entry.production = production || findProduction(taskId, entry);
     catalog.registered_tasks[taskId] = entry;
   }
 
@@ -258,7 +310,7 @@ function main() {
     console.error('Example (new task, test):');
     console.error('  { "task_id": "my-task", "name": "My Task", "version": "1.0.0", "status": "DRAFT", "environment": "test", ... }');
     console.error('Example (update):');
-    console.error('  { "task_id": "my-task", "version": "1.1.0", "status": "ACTIVE" }');
+    console.error('  { "task_id": "my-task", "version": "1.1.0", "status": "IN_DEVELOPMENT" }');
     console.error('');
     console.error('Task catalog:', TASK_CATALOG_PATH);
     process.exit(1);
@@ -282,6 +334,7 @@ if (require.main === module) {
 
 module.exports = {
   registerOrUpdateTask,
+  getCatalogEntry,
   getCatalogStatus,
   resolveLocation,
   defaultLocation,

@@ -9,6 +9,9 @@ export const CATALOG_FILE = 'task-registry/task-catalog.yaml';
 export const text = z.union([z.string(), z.number()]).transform(String);
 const optionalText = text.nullish().transform((value) => value ?? '');
 
+/** What is live, as written by deploy-task.js. The rest of an entry can be about an update. */
+const productionSchema = z.object({ status: text, version: optionalText, location: text });
+
 const entrySchema = z.object({
   name: text,
   status: text,
@@ -21,6 +24,8 @@ const entrySchema = z.object({
   business_goal: optionalText,
   success_metric: optionalText,
   registered_at: text.nullish(),
+  /** Absent for a task that was never deployed, and in catalogs of older frameworks. */
+  production: productionSchema.nullish(),
 });
 
 const catalogSchema = z.object({

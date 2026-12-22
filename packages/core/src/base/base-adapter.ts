@@ -243,6 +243,24 @@ export class BaseAdapter implements TierAdapter {
     return definition ? { production: { ...(version && { version: fullVersion(version) }) } } : {};
   }
 
+  /** Compares what the catalog says is live with the Production folder, which is what runs. */
+  async #checkProduction(id: string, { production }: CatalogEntry): Promise<Issue[]> {
+    if (production?.status !== 'ACTIVE') return [];
+    const found = (await this.#productionOf(id)).production;
+    if (found && (!found.version || found.version === fullVersion(production.version))) return [];
+    return [
+      {
+        code: 'production-mismatch',
+        message:
+          `The catalog says that version ${production.version} is in production, but ` +
+          (found
+            ? `Production/${id} has version ${found.version}.`
+            : `Production/${id} doesn't exist.`),
+        file: `Production/${id}`,
+      },
+    ];
+  }
+
   async #asInProduction(id: string, entry: CatalogEntry): Promise<CatalogEntry> {
     if (entry.status === 'ACTIVE' || entry.status === 'DEPRECATED') return entry;
     const definition = await this.#readProduction(id);
@@ -271,6 +289,8 @@ export class BaseAdapter implements TierAdapter {
         file: CATALOG_FILE,
       });
     }
+
+    issues.push(...(await this.#checkProduction(id, entry)));
 
     const folder = resolveInside(this.#library, entry.location);
     if (!folder) {

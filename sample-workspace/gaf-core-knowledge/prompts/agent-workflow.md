@@ -55,7 +55,7 @@ Before implementing automation code (Phase 2, Build), read `project-config.yaml`
 ## 4-Step Protocol (every task)
 
 1. **Identify the Task**  
-   For registered tasks, check `task-registry/task-catalog.yaml` to find the task location and metadata. The catalog's `location` is relative to the automations library root (e.g. `Production/{task_id}`). Then read the `manifest.yaml` and `task-definition.md` for the automation in that folder (e.g. `Test/{task_id}/` or `Production/{task_id}/`).  
+   For registered tasks, check `task-registry/task-catalog.yaml` to find the task location and metadata. To run a task, use its `production` record: `status` and `location` at the top of the entry can be about an update in `Test/`. The catalog's `location` is relative to the automations library root (e.g. `Production/{task_id}`). Then read the `manifest.yaml` and `task-definition.md` for the automation in that folder (e.g. `Test/{task_id}/` or `Production/{task_id}/`).  
    Example manifest structure: `templates/task-manifest-template.yaml`. Example task-definition structure: `templates/task-definition-template.md`.
 
 2. **Locate the Data**  
@@ -109,7 +109,7 @@ Select the template that matches the current phase and fill it according to its 
 
 ## Deployment
 
-Before you change a task that is `VALIDATED`, set it back to `IN_DEVELOPMENT` with `register-task.js`. For an `ACTIVE` task, start an update by setting `DRAFT`. See `docs/operational-workflows.md` §3.
+Before you change a task that is `VALIDATED`, set it back to `IN_DEVELOPMENT` with `register-task.js`. For an `ACTIVE` task, start an update by setting `DRAFT`; to give the update up, run `cancel-update.js`. See `docs/operational-workflows.md` §3.
 
 After Phase 3 validation, set the status to `VALIDATED` with `register-task.js`, then deploy **only** via script from the core-knowledge root:
 

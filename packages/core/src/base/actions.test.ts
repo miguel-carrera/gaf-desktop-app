@@ -9,6 +9,7 @@ import type { TaskRegistration } from '../adapter/types';
 import { copySample, installScripts } from '../testing/sample';
 import { BaseActions } from './actions';
 import { BaseAdapter } from './base-adapter';
+import { parseCatalog } from './catalog';
 
 const newTask: TaskRegistration = {
   id: 'stock-count',
@@ -33,7 +34,7 @@ async function snapshot({ root }: Sample) {
   const contents = await Promise.all(
     files.map(async (file) => {
       const text = await readFile(file, 'utf8');
-      const stable = text.replace(/^(\s*(?:last_updated|registered_at): ).*$/gm, '$1');
+      const stable = text.replace(/^(\s*(?:last_updated|registered_at|deployed_at): ).*$/gm, '$1');
       return [path.relative(root, file), stable] as const;
     }),
   );
@@ -160,6 +161,82 @@ describe('BaseActions', () => {
       version,
       folder: production,
       issues: before.issues,
+    });
+  });
+
+  it('depends on a framework that keeps what is live apart from an update', async () => {
+    const id = 'low-stock-alert';
+    const register = (payload: object) =>
+      run({
+        title: '',
+        effect: '',
+        script: 'register-task.js',
+        args: [],
+        payload: { task_id: id, ...payload },
+      });
+    const cancel = () => run({ title: '', effect: '', script: 'cancel-update.js', args: [id] });
+    const entry = async () => {
+      const file = path.join(sample.brainPath, 'task-registry/task-catalog.yaml');
+      return parseCatalog(await readFile(file, 'utf8')).entries.get(id);
+    };
+    const before = await entry();
+    const live = { status: 'ACTIVE', version: '1.0.0', location: `Production/${id}` };
+    expect(before?.production).toEqual(live);
+    expect((await cancel()).output).toContain('no update in progress');
+
+    // An update changes the entry, but not what it says about production.
+    await register({ status: 'DRAFT', version: '2.0.0', owner: 'Someone else' });
+    expect(await entry()).toMatchObject({
+      status: 'DRAFT',
+      version: '2.0.0',
+      environment: 'test',
+      production: live,
+    });
+    expect((await register({ status: 'ACTIVE' })).output).toContain('only by deploying');
+    expect((await register({ production: { ...live, version: '2.0.0' } })).succeeded).toBe(false);
+    expect((await entry())?.production).toEqual(live);
+
+    expect((await cancel()).succeeded).toBe(true);
+    expect(await entry()).toEqual(before);
+
+    // A deploy records the version that it copied.
+    await register({ status: 'VALIDATED' });
+    const definition = path.join(sample.libraryPath, 'Test', id, 'task-definition.md');
+    const text = await readFile(definition, 'utf8');
+    await writeFile(definition, text.replace(/(\*\*VERSION\*\*: ).*/, '$11.1'));
+    const manifest = path.join(sample.libraryPath, 'Test', id, 'manifest.yaml');
+    const libraries = await readFile(manifest, 'utf8');
+    await writeFile(manifest, libraries.replace('utils/csv-summary', 'clients/log-writer_v1.0.0'));
+    await run({ title: '', effect: '', script: 'deploy-task.js', args: [id] });
+    expect(await entry()).toMatchObject({
+      status: 'ACTIVE',
+      version: '1.1.0',
+      production: { ...live, version: '1.1.0' },
+    });
+
+    // Retiring a task in the middle of an update retires the live version.
+    await register({ status: 'DRAFT', version: '3.0.0' });
+    await register({ status: 'DEPRECATED' });
+    expect(await entry()).toMatchObject({
+      status: 'DEPRECATED',
+      version: '1.1.0',
+      location: `Production/${id}`,
+      production: { status: 'DEPRECATED', version: '1.1.0' },
+    });
+  });
+
+  it('depends on a framework that adds what is live to an older catalog', async () => {
+    const file = path.join(sample.brainPath, 'task-registry/task-catalog.yaml');
+    const older = (await readFile(file, 'utf8')).replace(/^ {4}production:\n(?: {6}.*\n)+/gm, '');
+    expect(older).not.toContain('production:\n');
+    await writeFile(file, older);
+    expect((await adapter.getTask('daily-sales-summary')).issues).toEqual([]);
+    await advance('daily-sales-summary', 'DRAFT');
+    const { entries } = parseCatalog(await readFile(file, 'utf8'));
+    expect(entries.get('daily-sales-summary')?.production).toEqual({
+      status: 'ACTIVE',
+      version: '1.0.0',
+      location: 'Production/daily-sales-summary',
     });
   });
 

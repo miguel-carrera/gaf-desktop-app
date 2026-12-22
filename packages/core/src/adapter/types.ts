@@ -21,6 +21,7 @@ export type IssueCode =
   | 'missing-folder'
   | 'missing-library'
   | 'not-in-catalog'
+  | 'production-mismatch'
   | 'status-mismatch'
   | 'unknown-status'
   | 'unpublished-library';

@@ -8,7 +8,7 @@ Canonical values for fields that agents or automations write. Automation run log
 
 ## Task definition STATUS (task-definition.md, task-catalog.yaml)
 
-Use one of these in the STATUS field of task-definition.md and task-catalog.yaml. The catalog tracks tasks through the lifecycle (DRAFT through DEPRECATED). Production deployments use STATUS=ACTIVE and environment=production.
+Use one of these in the STATUS field of task-definition.md and task-catalog.yaml. The catalog tracks tasks through the lifecycle (DRAFT through DEPRECATED). In the catalog, status is about the version that is being worked on; the production record says what is live (ACTIVE or DEPRECATED), also during an update.
 
 | Value | Meaning |
 |-------|---------|

@@ -12,7 +12,7 @@ Agents and operators must **not** edit governed Brain files directly. Use the sc
 
 | File | Canonical source | Script |
 |------|------------------|--------|
-| `task-registry/task-catalog.yaml` | YAML | `register-task.js` (also used by `deploy-task.js`); a status change also updates `STATUS` in the task's `task-definition.md` |
+| `task-registry/task-catalog.yaml` | YAML | `register-task.js` (also used by `deploy-task.js` and `cancel-update.js`); only `deploy-task.js` adds a `production` record; a status change also updates `STATUS` in the task's `task-definition.md` |
 | `storage-registry/storage-map.yaml` | YAML | `register-storage-node.js` |
 | `storage-registry/data-dictionary.yaml` | YAML | `register-entity.js` |
 | `storage-registry/data-dictionary.md` | **Generated** | `render-data-dictionary.js` (also run by `register-entity.js`) |

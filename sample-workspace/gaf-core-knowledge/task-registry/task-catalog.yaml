@@ -107,6 +107,11 @@ registered_tasks:
           - write
     business_goal: Give the sales team yesterday's totals without manual spreadsheet work.
     success_metric: Summary ready by 07:00 every day
+    production:
+      status: ACTIVE
+      version: 1.0.0
+      location: Production/daily-sales-summary
+      deployed_at: 2026-10-12T09:00:00.000Z
   legacy-order-export:
     task_id: legacy-order-export
     name: Legacy Order Export
@@ -128,6 +133,11 @@ registered_tasks:
           - write
     business_goal: Export orders for the old accounting system.
     success_metric: Export delivered every night
+    production:
+      status: DEPRECATED
+      version: 1.0.0
+      location: Production/legacy-order-export
+      deployed_at: 2026-06-22T09:00:00.000Z
   supplier-price-check:
     task_id: supplier-price-check
     name: Supplier Price Check
@@ -170,6 +180,11 @@ registered_tasks:
           - write
     business_goal: Warn the warehouse before a product runs out.
     success_metric: No product runs out without a warning
+    production:
+      status: ACTIVE
+      version: 1.0.0
+      location: Production/low-stock-alert
+      deployed_at: 2026-10-27T09:00:00.000Z
   newsletter-list-cleanup:
     task_id: newsletter-list-cleanup
     name: Newsletter List Cleanup

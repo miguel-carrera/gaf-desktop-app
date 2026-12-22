@@ -155,7 +155,7 @@ Run immediately after deploy:
 
 - [ ] `Production/{task_id}/` folder exists in automations library.
 - [ ] `Production/{task_id}/task-definition.md` has `STATUS: ACTIVE`.
-- [ ] `task-registry/task-catalog.yaml` entry shows `status: ACTIVE` and `environment: production`.
+- [ ] `task-registry/task-catalog.yaml` entry shows `status: ACTIVE` and `environment: production`, and its `production` record has the deployed version.
 - [ ] Trigger one manual execution and verify: log entry written with `status: running` then `status: success`.
 - [ ] Confirm no hardcoded test-environment connection strings are present in the Production copy.
 ```

@@ -192,7 +192,7 @@ The task status is **IN\_DEVELOPMENT** during the build, and **VALIDATED** once 
 
 2. **Set the status before changing any file**, with `register-task.js`. `deploy-task.js` checks only the status, so a changed task that is still **VALIDATED** could be deployed without a new validation:
    - **VALIDATED** (not deployed yet): set **IN_DEVELOPMENT**
-   - **ACTIVE** (in production): set **DRAFT** with `"environment": "test"`. After the documentation is approved, set **APPROVED**, then **IN_DEVELOPMENT**. Production keeps running the old version until the deploy
+   - **ACTIVE** (in production): set **DRAFT** with `"environment": "test"`. After the documentation is approved, set **APPROVED**, then **IN_DEVELOPMENT**. Production keeps running the old version until the deploy, and the catalog keeps showing it in the task's `production` record
 
 3. **Update documentation (Phase 1 artifacts):**
    - Update `task-definition.md` with new requirements
@@ -215,6 +215,20 @@ The task status is **IN\_DEVELOPMENT** during the build, and **VALIDATED** once 
    - Update VERSION in `task-definition.md`
    - Document changes in `automation-doc.md` (AUDIT TRAIL section)
    - Update `last_modified` date
+
+### Giving up an update
+
+If the update is no longer wanted, make the catalog describe the live version again:
+
+```bash
+node scripts/cancel-update.js <task_id>
+```
+
+Do not set **ACTIVE** by hand; `register-task.js` refuses it. The copy in `Test/` keeps its changes, so replace it with a copy of the production folder if the next update should not start from them.
+
+### Retiring a task
+
+Set **DEPRECATED** with `register-task.js`. This also retires the live version, even in the middle of an update. Stop its scheduler or trigger separately.
 
 ### Important Notes
 
@@ -268,14 +282,15 @@ An improved automation that remains synchronized with business needs and framewo
    - Stops if the task's catalog status is not `VALIDATED`
    - Copies `Test/{task_id}/` → `Production/{task_id}/` (automations library root)
    - Sets `STATUS: ACTIVE` in `Production/{task_id}/task-definition.md`
-   - Updates `task-registry/task-catalog.yaml` (`status: ACTIVE`, `environment: production`, `last_updated`)
+   - Updates `task-registry/task-catalog.yaml` (`status: ACTIVE`, `environment: production`, `version` from the deployed definition, `last_updated`)
+   - Writes the task's `production` record in the catalog: the version that is live, its location, and `deployed_at`
 
    If shared libraries are still dev folders (no `_v*.*.*` suffix), deploy aborts with a list — publish them, update the manifest to reference versioned folders, then re-run deploy.
 
 2. **Verify deployment:**
    - Confirm `Production/{task_id}/` exists in the automations library
    - Verify `Production/{task_id}/task-definition.md` has `STATUS: ACTIVE`
-   - Confirm `task-registry/task-catalog.yaml` entry is `ACTIVE` / `environment: production`
+   - Confirm `task-registry/task-catalog.yaml` entry is `ACTIVE` / `environment: production`, and that `production.version` is the deployed version
    - Test production environment connection (if possible)
 
 ### Result
@@ -294,7 +309,7 @@ The task's status in the **Task Registry** is updated to **ACTIVE**, signaling i
 - **Deployment Details:** See [3-phase-process.md](./3-phase-process.md) - Post-Validation: Deployment section
 - **Deploy script:** `scripts/deploy-task.js` — see `scripts/README.md`
 - **Brain write policy:** [brain-write-policy.md](./brain-write-policy.md)
-- **Task Catalog:** `task-registry/task-catalog.yaml` (read-only for agents; writes via `register-task.js` / `deploy-task.js`)
+- **Task Catalog:** `task-registry/task-catalog.yaml` (read-only for agents; writes via `register-task.js` / `deploy-task.js` / `cancel-update.js`)
 
 ---
 
@@ -304,7 +319,7 @@ The task's status in the **Task Registry** is updated to **ACTIVE**, signaling i
 
 ### Prerequisites
 
-- ✅ Task is deployed to production (STATUS = ACTIVE)
+- ✅ Task is deployed to production (`production.status` is `ACTIVE` in the catalog)
 - ✅ Task is registered in `task-registry/task-catalog.yaml`
 - ✅ All environment variables configured (see `storage-registry/env-reference-production.md`)
 
@@ -312,8 +327,8 @@ The task's status in the **Task Registry** is updated to **ACTIVE**, signaling i
 
 1. **Identify the Task:**
    - Check `task-registry/task-catalog.yaml` to find the task
-   - Verify task is ACTIVE and in production environment
-   - Read `manifest.yaml` and `task-definition.md` from production folder
+   - Verify that `production.status` is `ACTIVE`. The task's own `status` can be different, such as `DRAFT`, while an update is in progress; the live version can still be run
+   - Read `manifest.yaml` and `task-definition.md` from the folder in `production.location`
 
 2. **Prepare Execution:**
    - Verify environment variables are set (from `env-reference-production.md`)

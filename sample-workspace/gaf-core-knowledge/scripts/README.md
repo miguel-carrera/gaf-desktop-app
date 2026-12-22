@@ -36,7 +36,8 @@ The resolved folder must exist and contain `Test/` and `Production/`, otherwise 
 | Script | Governed file |
 |--------|----------------|
 | `register-task.js <payload.json>` | `task-registry/task-catalog.yaml` |
-| `deploy-task.js <task_id>` | Production copy + catalog (uses register-task) |
+| `deploy-task.js <task_id>` | Production copy + catalog, including `production` (uses register-task) |
+| `cancel-update.js <task_id>` | Catalog: back to the live version of a task whose update is given up |
 | `publish-library.js <category> <name> [bump]` | `shared/` in automations library |
 
 **Register:** New task needs `task_id` and required fields; update passes `task_id` + partial fields. When the payload includes `status`, `STATUS` in the task's `task-definition.md` is updated too. See `task-payload.example.json`.
@@ -46,6 +47,23 @@ node scripts/register-task.js scripts/task-payload.example.json
 # deploy-task.js requires status VALIDATED in the catalog
 node scripts/deploy-task.js my-task
 ```
+
+**Two versions of one task:** a deployed task that is being updated exists in `Test/` and in `Production/`. `status`, `version`, `environment`, and `location` are about the version that is being worked on. The `production` record is about what is live:
+
+```yaml
+my-task:
+  status: DRAFT
+  version: 2.0.0
+  environment: test
+  location: Test/my-task
+  production:              # absent if the task was never deployed
+    status: ACTIVE         # or DEPRECATED
+    version: 1.0.0
+    location: Production/my-task
+    deployed_at: 2026-12-22T15:38:00.000Z
+```
+
+Only `deploy-task.js` writes it, and `DEPRECATED` retires it. An entry from before this record existed gets one from its `Production/` folder, without `deployed_at`, the next time it is updated. `register-task.js` refuses to set `ACTIVE` on a task that isn't active.
 
 ### Storage registry
 

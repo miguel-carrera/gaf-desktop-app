@@ -220,7 +220,7 @@ Deployment occurs after Phase 3 validation passes. **Use the deploy script only*
    ```bash
    node scripts/deploy-task.js <task_id>
    ```
-   This copies `Test/` → `Production/`, sets production `STATUS: ACTIVE`, and updates `task-catalog.yaml`.
+   This copies `Test/` → `Production/`, sets production `STATUS: ACTIVE`, and updates `task-catalog.yaml`, including the `production` record of what is live.
 
 ### Post-Deployment
 

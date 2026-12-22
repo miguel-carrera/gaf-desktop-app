@@ -178,6 +178,16 @@ describe('damaged and changing workspaces', () => {
     expect(await codes('customer-feedback-digest')).toEqual(['unknown-status', 'status-mismatch']);
   });
 
+  it('reports a production version that differs from the catalog', async () => {
+    await editCatalog(
+      /(location: Production\/daily-sales-summary[^]*?production:\n.*\n\s+version: )1\.0\.0/,
+      '$12.0.0',
+    );
+    expect(await codes('daily-sales-summary')).toEqual(['production-mismatch']);
+    await rm(path.join(sample.libraryPath, 'Production/daily-sales-summary'), { recursive: true });
+    expect(await codes('daily-sales-summary')).toEqual(['production-mismatch', 'missing-folder']);
+  });
+
   it('does not read a location outside the library', async () => {
     await editCatalog('location: Test/customer-feedback-digest', 'location: ../../outside');
     expect(await codes('customer-feedback-digest')).toEqual(['missing-folder']);
