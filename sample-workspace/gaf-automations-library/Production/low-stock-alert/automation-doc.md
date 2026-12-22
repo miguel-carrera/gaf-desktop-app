@@ -2,7 +2,6 @@
 APPLICATION_ID: low-stock-alert
 VERSION: 1.0.0
 RESPONSIBLE: Warehouse
-STATUS: Active
 ---
 
 # 🎯 OBJECTIVE

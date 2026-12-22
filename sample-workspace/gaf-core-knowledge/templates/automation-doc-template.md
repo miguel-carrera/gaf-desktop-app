@@ -2,10 +2,9 @@
 APPLICATION_ID: [unique-task-id]
 VERSION: 1.0.0
 RESPONSIBLE: [Name]
-STATUS: [Draft / Active / Testing]
 ---
 
-**TEMPLATE:** Copy into your automation folder in `Test/{task_id}/` (for test) or `Production/{task_id}/` (for production), relative to the automations library root, and fill. Keep in sync with the task-definition and manifest.
+**TEMPLATE:** Copy into your automation folder in `Test/{task_id}/` (for test) or `Production/{task_id}/` (for production), relative to the automations library root, and fill. Keep in sync with the task-definition and manifest. The task's status is not repeated here: it is in `task-definition.md` and `task-catalog.yaml`, and `register-task.js` keeps both in step.
 
 # 🎯 OBJECTIVE
 [Describe WHY this task exists. What is the ultimate business goal or "North Star" for this automation?]

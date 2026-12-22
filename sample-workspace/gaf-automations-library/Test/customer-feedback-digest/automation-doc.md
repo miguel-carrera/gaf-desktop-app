@@ -2,7 +2,6 @@
 APPLICATION_ID: customer-feedback-digest
 VERSION: 1.0.0
 RESPONSIBLE: Customer Support
-STATUS: Draft
 ---
 
 # 🎯 OBJECTIVE

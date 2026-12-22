@@ -109,6 +109,8 @@ Select the template that matches the current phase and fill it according to its 
 
 ## Deployment
 
+Before you change a task that is `VALIDATED`, set it back to `IN_DEVELOPMENT` with `register-task.js`. For an `ACTIVE` task, start an update by setting `DRAFT`. See `docs/operational-workflows.md` §3.
+
 After Phase 3 validation, set the status to `VALIDATED` with `register-task.js`, then deploy **only** via script from the core-knowledge root:
 
 ```bash

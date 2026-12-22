@@ -57,11 +57,13 @@ Verify these fields are identical across all artifacts that declare them:
 | `task_id` | section 1 METADATA (implied by filename/folder) | `task_id:` | `APPLICATION_ID:` | `task_id:` |
 | `name` | (folder name = task_id) | `name:` | — | `name:` |
 | `owner` | `OWNER:` | — | `RESPONSIBLE:` | `owner:` |
-| `status` | `STATUS:` | — | `STATUS:` | `status:` |
+| `status` | `STATUS:` | — | — | `status:` |
 | `version` | `VERSION:` | `version:` | `VERSION:` | `version:` |
 | `complexity_tier` | `COMPLEXITY_TIER:` | — | — | `complexity_tier:` |
 
 Flag any mismatch as **Critical**.
+
+Older `automation-doc.md` files can still have a `STATUS:` line. It is no longer used: don't compare it, and report it as **Info** (remove the line).
 
 ---
 

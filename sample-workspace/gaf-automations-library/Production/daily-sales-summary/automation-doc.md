@@ -2,7 +2,6 @@
 APPLICATION_ID: daily-sales-summary
 VERSION: 1.0.0
 RESPONSIBLE: Sales
-STATUS: Active
 ---
 
 # 🎯 OBJECTIVE

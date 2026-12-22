@@ -2,7 +2,6 @@
 APPLICATION_ID: weekly-returns-report
 VERSION: 1.0.0
 RESPONSIBLE: Operations
-STATUS: Testing
 ---
 
 # 🎯 OBJECTIVE

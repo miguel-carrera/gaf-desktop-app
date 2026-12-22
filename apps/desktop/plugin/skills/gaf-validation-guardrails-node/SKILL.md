@@ -28,6 +28,25 @@ Apply guardrails in order. Each pattern is either added (missing) or verified
 
 ---
 
+## Before You Start — Task Status
+
+Read the task's status in `task-catalog.yaml`. The task must be `IN_DEVELOPMENT` before its code changes:
+
+- `APPROVED` or `VALIDATED` → set `IN_DEVELOPMENT` from the core-knowledge root. A task that was
+  `VALIDATED` must go through Phase 3 again.
+  ```bash
+  # task-status.json: { "task_id": "{task_id}", "status": "IN_DEVELOPMENT" }
+  node scripts/register-task.js task-status.json
+  ```
+- `DRAFT` → stop. The user must approve the Phase 1 documents first.
+- `ACTIVE` → stop. Start an update first (see `gaf-workflow-orchestrator`, Step 2b).
+- `DEPRECATED` → stop. The task is retired.
+
+In the GAF Console app (the session has a `set_task_status` tool), follow the status note in the
+user's message instead of running the script.
+
+---
+
 ## Implementation Sequence
 
 Apply guardrails in this order. Do not skip steps.

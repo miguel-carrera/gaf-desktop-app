@@ -33,6 +33,7 @@ Phase 1: Intake & Documentation
        → NEVER edit governed YAML/SQL/MD directly
 
 Phase 2: Implementation
+  └─ Before the first change → set the status (see Step 2b)
   └─ Node runtime code → gaf-validation-guardrails-node
   └─ Any write to storage → gaf-schema-quality-gate
   └─ Shared client/library change → gaf-shared-library-release-guard
@@ -62,6 +63,7 @@ Read the user's request and answer:
 | "check alignment", "are docs consistent", "audit artifacts" | 1 | `gaf-manifest-doc-consistency-auditor` |
 | "add to catalog", "register task", "add storage node", "add entity", "update schema", "update allowed values" | 1 | Brain scripts (see Brain Registry below) |
 | "implement", "build", "write code", "add logic" | 2 | `gaf-validation-guardrails-node` |
+| "change", "fix", "improve", "update" an existing task | 1 or 2 | Set the status first (Step 2b), then the skill for the change |
 | "write to DB", "schema check", "validate payload", "status transition" | 2 | `gaf-schema-quality-gate` |
 | "shared library", "shared client", "publish version" | 2 | `gaf-shared-library-release-guard` |
 | "runtime reads core-knowledge", "boundary check" | 2 | `gaf-runtime-boundary-guard` |
@@ -129,6 +131,34 @@ If Phase 2 is incomplete, **stop** and return the missing items as blockers.
 
 ---
 
+## Step 2b — Set the Status Before Changing a Task
+
+`deploy-task.js` checks the status, not whether the files changed after validation. A task that
+is edited while it is `VALIDATED` could be deployed without being validated again. Before the
+first change to a task's files, read its status in `task-catalog.yaml`:
+
+| Status now | Before changing the task |
+|---|---|
+| `DRAFT` | Phase 1 only. After the user approves the documents, set `APPROVED`. |
+| `APPROVED` | Set `IN_DEVELOPMENT`, then start Phase 2. |
+| `IN_DEVELOPMENT` | Nothing to set. |
+| `VALIDATED` | Set `IN_DEVELOPMENT`. Phase 3 must be run again before a deploy. |
+| `ACTIVE` | Set `DRAFT` with `"environment": "test"` to start an update, and raise `VERSION`. Then follow all phases. Change only the copy in `Test/`; if there is none, copy it from `Production/` first. Production keeps running the old version until the deploy. |
+| `DEPRECATED` | Stop. The task is retired. |
+
+Set it from the core-knowledge root. The script updates `task-catalog.yaml` and `task-definition.md`:
+
+```bash
+# task-status.json: { "task_id": "{task_id}", "status": "IN_DEVELOPMENT" }
+node scripts/register-task.js task-status.json
+```
+
+**In the GAF Console app** (the session has a `set_task_status` tool), use that tool instead of the
+script and follow the status note in the user's message. The app itself detects changes to a
+`VALIDATED` task, so don't set that one back to `IN_DEVELOPMENT`.
+
+---
+
 ## Step 3 — Route to Skill
 
 State your routing decision explicitly:
@@ -187,6 +217,7 @@ If BLOCKED: list exact missing artifacts or checklist items.
 
 - Never skip a phase or allow Phase 2 work without complete Phase 1 artifacts.
 - Never route a sub-task or module of a COMPLEX/MID_COMPLEX task to gaf-task-bootstrapper. Modules are `scripts/` files under the parent task — they are never registered in the catalog and never get their own task folder.
+- Never change a `VALIDATED` or `ACTIVE` task without following Step 2b first.
 - Never auto-promote to Production. Deployment requires explicit user confirmation, then `node scripts/deploy-task.js <task_id>` from core-knowledge root. The script requires status `VALIDATED` in the catalog.
 - Never edit governed Brain files directly (task-catalog, storage-map, data-dictionary, schemas, project-config). Always use the corresponding script.
 - Never invent storage nodes, schema fields, or governance-critical values. Use TODO markers.

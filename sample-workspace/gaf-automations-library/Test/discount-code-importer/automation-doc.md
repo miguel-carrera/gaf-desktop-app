@@ -2,7 +2,6 @@
 APPLICATION_ID: discount-code-importer
 VERSION: 1.0.0
 RESPONSIBLE: Marketing
-STATUS: Draft
 ---
 
 # 🎯 OBJECTIVE

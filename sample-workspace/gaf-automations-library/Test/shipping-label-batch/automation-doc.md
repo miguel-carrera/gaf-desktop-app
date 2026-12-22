@@ -2,7 +2,6 @@
 APPLICATION_ID: shipping-label-batch
 VERSION: 1.0.0
 RESPONSIBLE: Warehouse
-STATUS: Draft
 ---
 
 # 🎯 OBJECTIVE

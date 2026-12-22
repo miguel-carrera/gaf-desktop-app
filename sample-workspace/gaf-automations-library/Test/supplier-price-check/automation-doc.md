@@ -2,7 +2,6 @@
 APPLICATION_ID: supplier-price-check
 VERSION: 1.0.0
 RESPONSIBLE: Purchasing
-STATUS: Draft
 ---
 
 # 🎯 OBJECTIVE

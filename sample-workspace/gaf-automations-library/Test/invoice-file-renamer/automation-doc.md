@@ -2,7 +2,6 @@
 APPLICATION_ID: invoice-file-renamer
 VERSION: 1.0.0
 RESPONSIBLE: Finance
-STATUS: Testing
 ---
 
 # 🎯 OBJECTIVE

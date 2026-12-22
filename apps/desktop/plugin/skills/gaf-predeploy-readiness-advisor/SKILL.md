@@ -57,6 +57,7 @@ Read `Test/{task_id}/task-definition.md` and `Test/{task_id}/manifest.yaml`:
 - [ ] `templates/validation-checklist-template.md` has been filled and signed off.
 - [ ] All 10 checklist items from `gaf-phase3-validation-runner` are confirmed PASS or N/A.
 - [ ] `status` in `task-catalog.yaml` and `STATUS` in `task-definition.md` are both `VALIDATED`. `deploy-task.js` refuses any other catalog status. This also applies to a new deploy of a task that is already `ACTIVE`: it must be validated and set to `VALIDATED` again.
+- [ ] No file in `Test/{task_id}/` changed after the validation (other than `STATUS`). Compare the files' modification dates or the git history with the date of the sign-off. `deploy-task.js` doesn't check this. If something changed → **NO-GO**: run Phase 3 again.
 
 `VALIDATED` alone is not evidence: the checklist results are still required. If the evidence is
 complete and only the status is missing → **NO-GO**, with this as the required action:
@@ -127,6 +128,7 @@ node scripts/publish-library.js {category} {lib-name} [major|minor|patch]
 | Phase 2 implementation complete | ✅ / ❌ |
 | Phase 3 validation evidence | ✅ / ❌ |
 | Status is VALIDATED | ✅ / ❌ |
+| No changes since validation | ✅ / ❌ |
 | Shared dependencies published | ✅ / ❌ |
 | Ownership clear | ✅ / ⚠️ WARNING / ❌ |
 | Failure protocol testable | ✅ / ❌ |

@@ -42,7 +42,8 @@ Work through each item in order. Record evidence for every item — do not leave
 
 Run `gaf-manifest-doc-consistency-auditor` checks (or inline the checks):
 
-- [ ] `task_id`, `name`, `owner`, `status`, `version` are identical across `task-definition.md`, `manifest.yaml`, `automation-doc.md`, and `task-catalog.yaml`.
+- [ ] `task_id`, `name`, `owner`, `version` are identical across `task-definition.md`, `manifest.yaml`, `automation-doc.md`, and `task-catalog.yaml`, in each file that has the field.
+- [ ] `status` is identical in `task-definition.md` and `task-catalog.yaml` (the other files don't have it).
 - [ ] `storage_dependencies` in `manifest.yaml` match all storage access in runtime code — no undeclared access, no declared-but-unused entries (warnings only).
 - [ ] `shared_dependencies` reference published versioned folders (`_v<n.n.n>`).
 - [ ] No cross-file contradictions in failure protocol.
@@ -206,6 +207,7 @@ node scripts/register-task.js task-validated.json
 
 - Do not mark PASS when any blocking issue exists.
 - Never set `VALIDATED` on a FAIL, or without the user's sign-off.
+- A PASS covers only the files that were checked. If any task file changes afterwards (other than `STATUS`), the task must be validated again. Set it back to `IN_DEVELOPMENT` before the change (see `gaf-workflow-orchestrator`, Step 2b).
 - Do not skip checklist items — if an item cannot be verified, explain why and flag as a blocker.
 - Separate hard blockers (will cause runtime failure or governance violation) from informational gaps (nice to have).
 - Do not run Phase 3 on Production artifacts — this checklist is for the Test environment before promotion.

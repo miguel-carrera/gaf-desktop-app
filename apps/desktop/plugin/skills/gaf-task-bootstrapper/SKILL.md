@@ -288,7 +288,7 @@ Return:
 - Any unresolved TODOs requiring user input
 - Brain script commands the user must run (if storage/entities were missing)
 - Phase 1 checklist with current status
-- Next step: Phase 2 (Implementation) using `gaf-validation-guardrails-node` + `gaf-schema-quality-gate`
+- Next step: once the status is `APPROVED`, set it to `IN_DEVELOPMENT` with `register-task.js`, then Phase 2 (Implementation) using `gaf-validation-guardrails-node` + `gaf-schema-quality-gate`
 
 ---
 
@@ -296,6 +296,6 @@ Return:
 
 - Do not invent storage nodes, entities, schema fields, or credentials.
 - Do not create a separate task folder or Task Registry entry for internal sub-task modules (MID_COMPLEX/COMPLEX). All modules for the same `task_id` live inside the single `Test/{task_id}/scripts/` folder.
-- Do not set STATUS to anything other than `DRAFT` during Phase 1.
+- Keep STATUS at `DRAFT` during Phase 1. Set `APPROVED` only after the user approves the documentation.
 - Do not reference development (unpublished) shared library folders in `manifest.yaml`.
 - Never edit governed Brain files (`task-catalog.yaml`, `storage-map.yaml`, `data-dictionary.yaml`, `schemas/`, `project-config.yaml`) directly — always use scripts.

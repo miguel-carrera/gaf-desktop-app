@@ -129,6 +129,8 @@ Follow the **3-Phase Process** (see [3-phase-process.md](./3-phase-process.md) f
 5. Get user confirmation that documentation is complete
 
 #### Phase 2: Implementation
+First set the status from **APPROVED** to **IN_DEVELOPMENT** with `register-task.js` (`{ "task_id": "my-task", "status": "IN_DEVELOPMENT" }`).
+
 1. Follow the **4-Step Protocol** (see [prompts/agent-workflow.md](../prompts/agent-workflow.md)):
    - **Step 1:** Identify the Task (Read manifest and task-definition)
    - **Step 2:** Locate the Data (Consult storage-map.yaml)
@@ -188,24 +190,28 @@ The task status is **IN\_DEVELOPMENT** during the build, and **VALIDATED** once 
      - Updated failure protocols
      - Modified success criteria
 
-2. **Update documentation (Phase 1 artifacts):**
+2. **Set the status before changing any file**, with `register-task.js`. `deploy-task.js` checks only the status, so a changed task that is still **VALIDATED** could be deployed without a new validation:
+   - **VALIDATED** (not deployed yet): set **IN_DEVELOPMENT**
+   - **ACTIVE** (in production): set **DRAFT** with `"environment": "test"`. After the documentation is approved, set **APPROVED**, then **IN_DEVELOPMENT**. Production keeps running the old version until the deploy
+
+3. **Update documentation (Phase 1 artifacts):**
    - Update `task-definition.md` with new requirements
    - Update `manifest.yaml` if storage_dependencies change
    - Update `automation-doc.md` with new logic or constraints
    - If data sources change, update the Brain registry via scripts first (`register-storage-node.js`, `register-entity.js`, `update-db-schema.js` as needed; see [brain-write-policy.md](./brain-write-policy.md))
 
-3. **Re-implement (Phase 2):**
+4. **Re-implement (Phase 2):**
    - Update code in `Test/{task_id}/`
    - Follow 4-Step Protocol again to ensure changes align with storage registry
    - Test changes in test environment
 
-4. **Re-validate (Phase 3):**
+5. **Re-validate (Phase 3):**
    - Run validation checklist again
    - Verify all changes comply with framework rules
    - Test updated success criteria and failure protocols
    - Set the status to **VALIDATED** again; deploying requires it, also for a task that is already in production
 
-5. **Version management:**
+6. **Version management:**
    - Update VERSION in `task-definition.md`
    - Document changes in `automation-doc.md` (AUDIT TRAIL section)
    - Update `last_modified` date

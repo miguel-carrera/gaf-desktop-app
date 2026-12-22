@@ -2,7 +2,6 @@
 APPLICATION_ID: legacy-order-export
 VERSION: 1.0.0
 RESPONSIBLE: Operations
-STATUS: Active
 ---
 
 # 🎯 OBJECTIVE

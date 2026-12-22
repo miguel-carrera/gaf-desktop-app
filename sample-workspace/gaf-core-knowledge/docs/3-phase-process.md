@@ -116,6 +116,7 @@ All code is implemented in: `Test/{task_id}/` (relative to automations library r
 
 ### Phase 2 Checklist
 
+- [ ] Status set to `IN_DEVELOPMENT` with `register-task.js` before the first code change
 - [ ] 4-Step Protocol followed for implementation
 - [ ] Code uses only declared storage nodes/entities from manifest
 - [ ] All data access references storage-map.yaml
