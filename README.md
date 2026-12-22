@@ -88,6 +88,17 @@ The scripts need their packages once per workspace: `npm install --prefix <core 
 
 **Run now** always runs the production version, so it's only shown once a task is deployed. Developers also have **Run in Test**, which runs the task's copy in `Test`.
 
+## Tools
+
+In developer mode, the Tools screen shows the programs that the app and its tasks use, whether they are installed, and how to get the missing ones. The app never installs anything itself.
+
+| Tool                         | Needed                        | For                                                  |
+| ---------------------------- | ----------------------------- | ---------------------------------------------------- |
+| Node.js 18 or later          | Yes                           | Running tasks and the framework's scripts            |
+| Claude Code 2.1.353 or later | Yes, to develop               | Creating, changing, and validating tasks             |
+| Git                          | No                            | Downloading the framework and keeping a history      |
+| Python 3                     | Only if the workspace uses it | Tasks written in Python, which the app can't run yet |
+
 ## Sessions with Claude
 
 In developer mode, users can work on a task with Claude: they open the task and select Work with Claude. The Sessions screen lists all sessions, and can also start one about the whole workspace. Sessions run the user's own [Claude Code](https://code.claude.com/docs), version 2.1.353 or later, with the user's own sign-in. It isn't part of the app or its installer: each user installs it. The app never sees or stores credentials, and it shows whether sessions use a Claude plan or are billed to an API key.

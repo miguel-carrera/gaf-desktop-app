@@ -1,5 +1,5 @@
 import type { AppConfigState, IpcArgs, IpcChannel, IpcResult } from '@gaf/console-core/ipc';
-import { findNode } from '@gaf/console-core';
+import { findNode, findTools } from '@gaf/console-core';
 import { app, dialog, ipcMain } from 'electron';
 import type { ActionService } from './action-service';
 import { isChannelAllowed, isSameOrigin } from './security';
@@ -83,6 +83,7 @@ export function registerIpcHandlers(
   handle('sessions:stop', (id) => sessions.manager.stop(id));
 
   const { settings } = workspaces;
+  handle('tools:get', () => findTools(workspaces.active.brainPath));
   handle('node:get', () => findNode({ savedPath: settings.settings.nodePath }));
   handle('node:choose', async () => {
     const { filePaths } = await dialog.showOpenDialog({

@@ -8,13 +8,14 @@ import {
   List,
   Lock,
   MessageSquare,
+  Package,
   Wrench,
 } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
 export type View =
-  'tasks' | 'runs' | 'lifecycle' | 'registry' | 'actions' | 'sessions' | 'workspaces';
+  'tasks' | 'runs' | 'lifecycle' | 'registry' | 'actions' | 'sessions' | 'tools' | 'workspaces';
 
 const NAVIGATION = [
   { view: 'tasks', label: 'Tasks', Icon: List },
@@ -23,6 +24,7 @@ const NAVIGATION = [
   { view: 'registry', label: 'Registry', Icon: Database, developerOnly: true },
   { view: 'actions', label: 'Changes', Icon: History, developerOnly: true },
   { view: 'sessions', label: 'Sessions', Icon: MessageSquare, developerOnly: true },
+  { view: 'tools', label: 'Tools', Icon: Package, developerOnly: true },
 ] as const;
 
 function NavButton({

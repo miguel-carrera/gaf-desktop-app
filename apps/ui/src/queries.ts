@@ -40,6 +40,9 @@ export const useRuns = (workspaceId: string, filter: RunFilter = {}) =>
 export const useRunOutput = (runId: string) =>
   useQuery({ queryKey: ['runs', 'output', runId], queryFn: () => window.gaf.getRunOutput(runId) });
 
+export const useTools = (workspaceId: string) =>
+  useQuery({ queryKey: ['tools', workspaceId], queryFn: () => window.gaf.getTools() });
+
 export const useNode = () => useQuery({ queryKey: ['node'], queryFn: () => window.gaf.getNode() });
 
 export function useChooseNode() {

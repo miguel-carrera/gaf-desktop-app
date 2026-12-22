@@ -14,7 +14,7 @@ import type {
 } from '@gaf/console-core/ipc';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { describe, afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
 
 const shop = { id: 'shop', name: 'Shop', brainPath: '/shop/brain', libraryPath: '/shop/library' };
@@ -139,6 +139,12 @@ function renderApp(api: Partial<Window['gaf']> = {}) {
     listLibraries: () => Promise.resolve([]),
     listActions: () => Promise.resolve([]),
     getNode: () => Promise.resolve({ path: '/bin/node', version: '24.0.0', supported: true }),
+    getTools: () =>
+      Promise.resolve({
+        git: { path: '/bin/git', version: '2.50.1' },
+        python: {},
+        runtime: 'nodejs',
+      }),
     getRunOutput: () => Promise.resolve({ text: 'Read 3 sales', truncated: false }),
     onRunOutput: () => () => undefined,
     onOpenRun: (callback) => {
@@ -827,6 +833,41 @@ it.each([
   fireEvent.click(await screen.findByRole('button', { name: 'Sessions' }));
   expect((await screen.findAllByText(command)).length).toBeGreaterThan(0);
   expect(screen.queryByRole('button', { name: 'Start session' })).toBeNull();
+});
+
+describe('the tools page', () => {
+  const open = async (api: Partial<Window['gaf']> = {}) => {
+    renderApp({ ...developer, ...api });
+    fireEvent.click(await screen.findByRole('button', { name: 'Tools' }));
+  };
+  const tool = (name: string) => screen.findByRole('region', { name });
+
+  it('shows what is installed, and doesn’t alarm about optional tools', async () => {
+    await open();
+    expect(await screen.findByText('Everything this workspace needs is ready.')).toBeDefined();
+    expect((await tool('Node.js')).textContent).toMatch(/Ready.*Needed.*24\.0\.0.*\/bin\/node/);
+    expect((await tool('Claude Code')).textContent).toMatch(/Ready.*Pro plan/);
+    expect((await tool('Git')).textContent).toMatch(/Ready.*Optional.*2\.50\.1/);
+    expect((await tool('Python')).textContent).toMatch(/Not installed.*Optional/);
+  });
+
+  it('names what is missing, and checks again', async () => {
+    const getNode = vi.fn(() => Promise.resolve({ supported: false, problem: 'Not found' }));
+    const getClaude = () => Promise.resolve({ path: '/c', version: '9.0.0', supported: true });
+    await open({ getNode, getClaude });
+    expect(await screen.findByText('Needs your attention: Node.js, Claude Code.')).toBeDefined();
+    expect((await tool('Node.js')).textContent).toMatch(/Not installed.*nodejs\.org/);
+    expect((await tool('Claude Code')).textContent).toMatch(/Not signed in.*claude auth login/);
+    getNode.mockResolvedValue({ supported: true, path: '/n', version: '24.0.0' } as never);
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText('Needs your attention: Claude Code.')).toBeDefined();
+  });
+
+  it('says that the app can’t run Python tasks', async () => {
+    const python = { path: '/bin/python3', version: '3.13.1' };
+    await open({ getTools: () => Promise.resolve({ git: {}, python, runtime: 'python' }) });
+    expect((await tool('Python')).textContent).toMatch(/Ready.*Needed.*can’t run Python tasks/);
+  });
 });
 
 it('warns that an API key is billed', async () => {

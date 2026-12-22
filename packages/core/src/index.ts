@@ -24,6 +24,7 @@ export {
 export { loadConfig } from './config/index';
 export * from './ipc/index';
 export { findNode, MINIMUM_NODE_MAJOR } from './node/find-node';
+export { findTools } from './node/find-tools';
 export { findUnfinishedRun } from './runs/merge';
 export { RunManager, type ConsoleRun } from './runs/run-manager';
 export { resolveInside } from './paths';

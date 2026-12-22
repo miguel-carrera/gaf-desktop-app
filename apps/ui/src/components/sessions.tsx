@@ -34,7 +34,7 @@ const TOOL_LABELS = {
   denied: 'Not allowed',
 };
 
-function ErrorText({ error }: { error: Error | null }) {
+export function ErrorText({ error }: { error: Error | null }) {
   if (!error) return null;
   return (
     <p role="alert" className="text-destructive text-sm whitespace-pre-line">
@@ -43,7 +43,7 @@ function ErrorText({ error }: { error: Error | null }) {
   );
 }
 
-function paymentText(payment: ClaudePayment): string {
+export function paymentText(payment: ClaudePayment): string {
   switch (payment.kind) {
     case 'plan': {
       const plan = payment.plan && payment.plan[0]?.toUpperCase() + payment.plan.slice(1);
@@ -58,13 +58,13 @@ function paymentText(payment: ClaudePayment): string {
   }
 }
 
-function Command({ children }: { children: string }) {
+export function Command({ children }: { children: string }) {
   return (
     <pre className="bg-muted overflow-x-auto rounded-md p-3 text-xs select-all">{children}</pre>
   );
 }
 
-function SetupSteps({ claude, isWindows }: { claude: ClaudeInfo; isWindows: boolean }) {
+export function SetupSteps({ claude, isWindows }: { claude: ClaudeInfo; isWindows: boolean }) {
   const terminal = isWindows ? 'PowerShell' : 'Terminal';
   if (!claude.path) {
     return (

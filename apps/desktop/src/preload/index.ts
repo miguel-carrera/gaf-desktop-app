@@ -55,6 +55,7 @@ const api: GafApi = {
   onOpenSession: (callback) => subscribe('session:open', callback),
   onWorkspaceChanged: (callback) => subscribe('workspace:changed', callback),
 
+  getTools: () => invoke('tools:get'),
   getNode: () => invoke('node:get'),
   chooseNode: () => invoke('node:choose'),
 };

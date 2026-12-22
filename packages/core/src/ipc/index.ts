@@ -60,6 +60,21 @@ export interface NodeInfo {
   problem?: string;
 }
 
+/** A program that the user installed. Without a path, none was found. */
+export interface ToolInfo {
+  path?: string;
+  version?: string;
+  source?: ProgramSource;
+}
+
+/** Programs that a workspace may use, besides Node and Claude Code. */
+export interface ToolsInfo {
+  git: ToolInfo;
+  python: ToolInfo;
+  /** What the workspace uses for new tasks. Absent if it doesn't say. */
+  runtime?: 'nodejs' | 'python';
+}
+
 /** Who pays for what Claude does. */
 export type ClaudePayment =
   | { kind: 'plan'; plan?: string }
@@ -229,6 +244,7 @@ export interface IpcContract {
   'sessions:send': { args: [id: string, message: string]; result: void };
   'sessions:answer': { args: [id: string, requestId: string, allow: boolean]; result: void };
   'sessions:stop': { args: [id: string]; result: void };
+  'tools:get': { args: []; result: ToolsInfo };
   'node:get': { args: []; result: NodeInfo };
   'node:choose': { args: []; result: NodeInfo };
 }
@@ -317,6 +333,8 @@ export interface GafApi {
   /** Calls back after the active workspace's files change. Returns a function that stops this. */
   onWorkspaceChanged(callback: (kinds: ChangeKind[]) => void): () => void;
 
+  /** Finds the other programs that the active workspace may use. Developer mode only. */
+  getTools(): Promise<ToolsInfo>;
   getNode(): Promise<NodeInfo>;
   /** Opens a file picker for the Node program, and remembers the choice. */
   chooseNode(): Promise<NodeInfo>;

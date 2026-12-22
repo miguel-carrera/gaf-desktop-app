@@ -13,6 +13,7 @@ import { RunsScreen } from '@/screens/runs';
 import { SessionsScreen } from '@/screens/sessions';
 import { TaskDetailScreen } from '@/screens/task-detail';
 import { TasksScreen } from '@/screens/tasks';
+import { ToolsScreen } from '@/screens/tools';
 import { WorkspacesScreen } from '@/screens/workspaces';
 
 /** The task on screen, and the run to show first if the user came from one. */
@@ -97,6 +98,9 @@ function WorkspaceScreens({
               onOpenSession={onOpenSession}
               onOpenTask={onOpenTask}
             />
+          </Screen>
+          <Screen visible={isVisible('tools')}>
+            <ToolsScreen workspaceId={workspaceId} />
           </Screen>
         </>
       )}

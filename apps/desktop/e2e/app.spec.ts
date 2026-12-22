@@ -81,6 +81,10 @@ test('adds a workspace and lists its tasks for each mode', async () => {
   await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(35);
   await page.getByRole('button', { name: 'Lifecycle' }).click();
   await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(10);
+  await page.getByRole('button', { name: 'Tools' }).click();
+  await expect(page.getByRole('region', { name: 'Node.js' })).toContainText('Ready');
+  await expect(page.getByRole('region', { name: 'Python' })).toContainText('Optional');
+
   await page.getByRole('button', { name: 'Registry' }).click();
   await expect(page.getByRole('tab', { name: 'Data (6)' })).toBeVisible();
 });
