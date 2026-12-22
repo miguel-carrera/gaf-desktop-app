@@ -22,6 +22,10 @@ Agents and operators must **not** edit governed Brain files directly. Use the sc
 
 **Read rule:** At build time, prefer `data-dictionary.yaml` for machine use; `data-dictionary.md` is for human-readable view (do not edit by hand).
 
+**No comments in governed YAML:** the scripts rewrite the whole file, which removes `#` comments. Put explanations in `docs/` or in a YAML value such as `description` or `purpose`. Files in `templates/` are not governed and may keep comments.
+
+**Storage map:** the nodes in a new project's `storage-map.yaml` are placeholders (`PrimarySQL`, `MediaVault`, etc.). Add your own nodes, or update the existing ones, with `register-storage-node.js`; it cannot remove or rename a node. Set `"bump_version": true` when you add a node or change its tables, and update `data-dictionary.yaml` and `schemas/` through their scripts.
+
 ---
 
 ## Data dictionary YAML shape

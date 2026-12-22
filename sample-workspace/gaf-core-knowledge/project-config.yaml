@@ -1,59 +1,12 @@
-# TEMPLATE: Project-level configuration for the GAF ecosystem.
-# Copy and customize for your project. This file is read during initial setup and by agents when building automations.
-#
-# When creating new automations, agents use these settings to ensure consistency across the automation library.
-
 version: "1.0"
 description: "GAF project configuration — defines defaults for automations and agent behavior."
 
-# Preferred runtime for automation scripts.
-# Determines package manager and file conventions (e.g. package.json + npm vs requirements.txt + pip).
-# Supported values: python, nodejs
 automation_runtime: nodejs
 
-# Preferred language for automation scripts.
-# Used when implementing new automations in Phase 2 (Build).
-# - When runtime=python: use python
-# - When runtime=nodejs: use javascript or typescript
-# Supported values: python, javascript, typescript
 automation_language: javascript
 
-# Name of the automations library folder: the sibling folder that holds Test/,
-# Production/, shared/ and logs/. Resolved relative to the parent of the
-# core-knowledge folder (i.e. ../<automations_library_dir>). Set it per project.
-# Env overrides (see scripts/config.js): AUTOMATIONS_LIBRARY_PATH (absolute path)
-# wins, then AUTOMATIONS_LIBRARY_DIRNAME, then this key.
 automations_library_dir: gaf-automations-library
 
-# -----------------------------------------------------------------------------
-# Local filesystem conventions for automations using local file I/O
-# -----------------------------------------------------------------------------
-# These path patterns apply to all automations that read/write local files
-# (the default). Paths are relative to the automations library root — the
-# project folder containing Test/, Production/, shared/, and logs/. It is
-# resolved in this order (see scripts/config.js): env AUTOMATIONS_LIBRARY_PATH,
-# env AUTOMATIONS_LIBRARY_DIRNAME, then automations_library_dir above.
-#
-# Pattern (relative to automations library root):
-#   inputs:  work/{env}/input/{task_folder}/
-#   outputs: work/{env}/output/{task_folder}/
-#
-# Rules for agents building new automations:
-#   1. {env}         → resolved at runtime from NODE_ENV:
-#                       NODE_ENV unset or "test" → "Test"
-#                       NODE_ENV="production"    → "Production"
-#   2. {task_folder} → PascalCase of task_id (remove hyphens, capitalise each word).
-#                       e.g. "my-new-task" → "MyNewTask"
-#   3. Create all 4 folder variants during Phase 1 scaffold:
-#                       work/Test/input/{task_folder}/
-#                       work/Test/output/{task_folder}/
-#                       work/Production/input/{task_folder}/
-#                       work/Production/output/{task_folder}/
-#   4. Inputs and outputs may be local or remote per the task manifest.
-#      When using local paths, read/write under work/{env}/input|output/{task_folder}/.
-#      When using remote storage, use the storage nodes declared in the manifest.
-#   5. Do not use ad-hoc drop folders outside this work/{env}/{io}/{task_folder}/ pattern.
-#
 local_filesystem:
   path_base: "automations-library-root"
   inputs_path: "work/{env}/input/{task_folder}"
