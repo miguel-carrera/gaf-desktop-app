@@ -99,6 +99,23 @@ Test/{task_id}/
 
 Path is relative to the automations library root.
 
+### Local input and output files
+
+If the task reads or writes files on the computer, they never go in the task folder. Read `local_filesystem` in core-knowledge's `project-config.yaml` for the pattern. The default, relative to the automations library root, is:
+
+```
+work/{Test|Production}/input/{TaskFolder}/
+work/{Test|Production}/output/{TaskFolder}/
+```
+
+`{TaskFolder}` is the PascalCase of `task_id`: `summarize-sales` → `SummarizeSales`.
+
+- When you ask the user for a file or a sample, name the Test input folder. Never suggest the task folder or a new folder.
+- Create the four folders. In GAF Console, don't: the user adds the files with **Add files** in the task's **Files** tab, and the app creates the folders.
+- Write the folders in `task-definition.md` and `automation-doc.md`. The code must choose the one of its environment.
+- If the file is already there, read its column names instead of asking for them.
+- A deploy doesn't copy these files. Production needs its own input files.
+
 ---
 
 ## Step 3 — Create `task-definition.md`
@@ -286,6 +303,7 @@ Present a summary and get explicit user sign-off before marking Phase 1 complete
 - [ ] manifest.yaml created with all storage_dependencies declared
 - [ ] All STORAGE_ID values confirmed in storage-map.yaml
 - [ ] All ENTITY values confirmed in data-dictionary.yaml
+- [ ] Local input and output files, if any, use the `work/` folders from `project-config.yaml`
 - [ ] run.js and scripts/ stub created
 - [ ] automation-doc.md created
 - [ ] Task registered in catalog via register-task.js (status: DRAFT)
@@ -314,5 +332,6 @@ Return:
 - Do not invent storage nodes, entities, schema fields, or credentials.
 - Do not create a separate task folder or Task Registry entry for internal sub-task modules (MID_COMPLEX/COMPLEX). All modules for the same `task_id` live inside the single `Test/{task_id}/scripts/` folder.
 - Keep STATUS at `DRAFT` during Phase 1. Set `APPROVED` only after the user approves the documentation.
+- Do not keep input or output files in the task folder, or in any folder other than the ones from `project-config.yaml`.
 - Do not reference development (unpublished) shared library folders in `manifest.yaml`.
 - Never edit governed Brain files (`task-catalog.yaml`, `storage-map.yaml`, `data-dictionary.yaml`, `schemas/`, `project-config.yaml`) directly — always use scripts.

@@ -12,6 +12,7 @@ import { app, BrowserWindow, session } from 'electron';
 import { ActionService } from './action-service';
 import { registerAppScheme, serveApp } from './app-protocol';
 import { BackgroundMode } from './background';
+import { FileService } from './file-service';
 import { registerIpcHandlers } from './ipc';
 import { RunService } from './run-service';
 import { SessionService } from './session-service';
@@ -138,7 +139,8 @@ void app.whenReady().then(async () => {
       sessions.notifyIfAway(session);
     },
   });
-  const sessions = new SessionService(sessionManager, workspaces, openSession);
+  const files = new FileService(workspaces, config.mode);
+  const sessions = new SessionService(sessionManager, workspaces, files, openSession);
   const background = new BackgroundMode(
     { names: () => manager.active.map((run) => run.taskName), stopAll: () => manager.stopAll() },
     {
@@ -150,7 +152,7 @@ void app.whenReady().then(async () => {
 
   hardenSession();
   serveApp(path.join(import.meta.dirname, '../renderer'));
-  registerIpcHandlers(rendererUrl, config, workspaces, runs, actions, sessions);
+  registerIpcHandlers(rendererUrl, config, workspaces, runs, actions, sessions, files);
   createWindow();
 
   app.on('activate', () => showWindow());

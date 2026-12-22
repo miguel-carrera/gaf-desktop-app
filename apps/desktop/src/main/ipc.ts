@@ -2,6 +2,7 @@ import type { AppConfigState, IpcArgs, IpcChannel, IpcResult } from '@gaf/consol
 import { findNode, findTools } from '@gaf/console-core';
 import { app, dialog, ipcMain } from 'electron';
 import type { ActionService } from './action-service';
+import type { FileService } from './file-service';
 import { isChannelAllowed, isSameOrigin } from './security';
 import type { RunService } from './run-service';
 import type { SessionService } from './session-service';
@@ -15,6 +16,7 @@ export function registerIpcHandlers(
   runs: RunService,
   actions: ActionService,
   sessions: SessionService,
+  files: FileService,
 ): void {
   function handle<C extends IpcChannel>(
     channel: C,
@@ -57,6 +59,12 @@ export function registerIpcHandlers(
   handle('runs:start', (taskId, environment, values) => runs.start(taskId, environment, values));
   handle('runs:stop', (runId) => runs.stop(runId));
   handle('runs:output', (runId) => runs.manager.output(runId));
+  handle('files:list', (taskId) => files.list(taskId));
+  handle('files:choose', () => files.choose());
+  handle('files:add', (taskId, environment) => files.add(taskId, environment));
+  handle('files:open-folder', (taskId, environment, kind) =>
+    files.openFolder(taskId, environment, kind),
+  );
   handle('registry:get', () => workspaces.adapter.getRegistry());
   handle('libraries:list', () => workspaces.adapter.listLibraries());
 

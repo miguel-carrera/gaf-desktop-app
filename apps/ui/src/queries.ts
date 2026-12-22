@@ -36,6 +36,17 @@ export const useRuns = (workspaceId: string, filter: RunFilter = {}) =>
     refetchInterval: REFRESH_MS,
   });
 
+/**
+ * The files that a task reads and writes. The main process doesn't watch them, so they are also
+ * read again after each run, and when the user comes back to the app.
+ */
+export const useTaskFiles = (workspaceId: string, taskId: string) =>
+  useQuery({
+    queryKey: ['files', workspaceId, taskId],
+    queryFn: () => window.gaf.listFiles(taskId),
+    refetchOnWindowFocus: 'always',
+  });
+
 /** What a run printed. The "runs" key reloads it when the run ends. */
 export const useRunOutput = (runId: string) =>
   useQuery({ queryKey: ['runs', 'output', runId], queryFn: () => window.gaf.getRunOutput(runId) });
@@ -145,6 +156,7 @@ export function useWorkspaceChanges() {
     () =>
       window.gaf.onWorkspaceChanged((kinds) => {
         for (const kind of kinds) void client.invalidateQueries({ queryKey: [kind] });
+        if (kinds.includes('runs')) void client.invalidateQueries({ queryKey: ['files'] });
       }),
     [client],
   );

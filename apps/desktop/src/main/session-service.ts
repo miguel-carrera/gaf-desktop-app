@@ -2,6 +2,7 @@ import {
   BaseActions,
   claudeEnvironment,
   findClaude,
+  readDataPaths,
   type SessionManager,
   type TaskContext,
   type TurnOptions,
@@ -14,6 +15,7 @@ import type {
   SessionTask,
 } from '@gaf/console-core/ipc';
 import { BrowserWindow, dialog, Notification } from 'electron';
+import type { FileService } from './file-service';
 import type { WorkspaceService } from './workspace-service';
 
 const NOTICES: Partial<Record<SessionSummary['status'], string>> = {
@@ -30,6 +32,7 @@ export class SessionService {
   constructor(
     readonly manager: SessionManager,
     private readonly workspaces: WorkspaceService,
+    private readonly files: FileService,
     private readonly openSession: (id: string) => void,
   ) {}
 
@@ -60,13 +63,22 @@ export class SessionService {
   }
 
   /** Lets Claude create a task from any text about it, such as a message from its owner. */
-  async createTask(input: NewTask): Promise<string> {
+  async createTask(input: NewTask): Promise<string | null> {
     const { active, adapter } = this.workspaces;
     const request = input.request.trim();
     if (!request) throw new Error('Paste what you know about the task.');
     const task = await new BaseActions(active, adapter).checkNewTask(input);
-    const message = `Create the task ${task.name} (${task.id}) from this text:\n\n${request}`;
-    return this.manager.start(active, message, await this.#prepare(task.id, task));
+    // Before the files are copied, because Claude Code may not be ready.
+    const options = await this.#prepare(task.id, task);
+    const copied = input.files?.length
+      ? await this.files.copy(active, task.id, 'test', input.files)
+      : [];
+    if (!copied) return null;
+    const note = copied.length
+      ? `\n\nInput files, already in ${options.task?.dataPaths?.test.input}: ${copied.join(', ')}`
+      : '';
+    const message = `Create the task ${task.name} (${task.id}) from this text:\n\n${request}${note}`;
+    return this.manager.start(active, message, options);
   }
 
   async send(id: string, message: string): Promise<void> {
@@ -101,9 +113,10 @@ export class SessionService {
   async #findTask(taskId: string, newTask?: SessionTask): Promise<TaskContext> {
     const { tasks } = await this.workspaces.adapter.listTasks();
     const task = tasks.find(({ id }) => id === taskId);
-    if (!task && newTask) return { ...newTask, status: 'NEW' };
+    const dataPaths = await readDataPaths(this.workspaces.active.brainPath, taskId);
+    if (!task && newTask) return { ...newTask, status: 'NEW', dataPaths };
     if (!task) throw new Error(`Task not found: ${taskId}`);
-    return { id: task.id, name: task.name, status: task.status };
+    return { id: task.id, name: task.name, status: task.status, dataPaths };
   }
 
   async #prepare(taskId?: string, newTask?: SessionTask): Promise<TurnOptions> {

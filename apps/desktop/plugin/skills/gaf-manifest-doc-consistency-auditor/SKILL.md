@@ -118,6 +118,17 @@ No `parameters` and no options in the code is a pass.
 
 ---
 
+## Check 4c — Local Files
+
+Only if the task reads or writes files on the computer. The folders come from core-knowledge's `project-config.yaml` → `local_filesystem`, by default `work/{Test|Production}/{input|output}/{TaskFolder}/` in the automations library, where `{TaskFolder}` is the PascalCase of `task_id`:
+
+1. The code or a document uses the task folder for data, or data files are in it → **Critical**. Test data for automated tests is fine.
+2. The code always uses the folder of one environment → **Critical**: production would read or write Test files, or the other way round.
+3. Another folder is used → **Warning**, unless the task definition says why.
+4. The documents and the code name different folders → **Critical**.
+
+---
+
 ## Check 5 — Runtime Boundary
 
 Scan all files in `{env}/{task_id}/` (including `scripts/`):

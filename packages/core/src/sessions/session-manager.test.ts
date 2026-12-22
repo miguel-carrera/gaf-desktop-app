@@ -237,7 +237,15 @@ it('marks a session as stopped if the app closed during it, and skips damaged fi
 });
 
 describe('a session about a task', () => {
-  const task = { id: 'renamer', name: 'Renamer', status: 'IN_DEVELOPMENT' };
+  const task = {
+    id: 'renamer',
+    name: 'Renamer',
+    status: 'IN_DEVELOPMENT',
+    dataPaths: {
+      test: { input: 'work/Test/input/Renamer', output: 'work/Test/output/Renamer' },
+      production: { input: 'work/Production/input/Renamer', output: 'work/Production/output/R' },
+    },
+  };
   const approved = '# Renamer\n- **STATUS**: IN_DEVELOPMENT\nList the names.\n';
   const changed = approved.replace('List the names', 'Copy the files');
   let root: string;
@@ -263,6 +271,7 @@ describe('a session about a task', () => {
     expect(manager.list(shop)[0]?.task).toEqual({ id: 'renamer', name: 'Renamer' });
     expect(calls[0]?.prompt).toContain('Task status now: IN_DEVELOPMENT');
     expect(calls[0]?.instructions).toContain('Renamer (renamer)');
+    expect(calls[0]?.instructions).toContain('Input: work/Test/input/Renamer for Test');
     // The note is for Claude, not part of what the user wrote.
     expect(manager.get(id).entries).toEqual([{ kind: 'user', text: 'Go' }]);
   });

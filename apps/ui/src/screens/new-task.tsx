@@ -1,6 +1,6 @@
 import type { NewTask } from '@gaf/console-core/ipc';
 import { useMutation } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Plus, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { fieldClass, QueryView } from '@/components/common';
 import { ClaudeSetup } from '@/components/sessions';
@@ -18,6 +18,8 @@ const toId = (name: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
+const fileName = (file: string) => file.split(/[\\/]/).pop();
+
 /** Claude creates the task from what the user already has, such as a message from its owner. */
 export function NewTaskScreen({
   onBack,
@@ -30,14 +32,21 @@ export function NewTaskScreen({
   const [name, setName] = useState('');
   const [chosenId, setChosenId] = useState<string>();
   const [request, setRequest] = useState('');
+  const [files, setFiles] = useState<string[]>([]);
+  const choose = useMutation({
+    mutationFn: () => window.gaf.chooseFiles(),
+    onSuccess: (chosen) => setFiles((current) => [...new Set([...current, ...chosen])]),
+  });
   const id = chosenId ?? toId(name);
   const create = useMutation({
     mutationFn: (task: NewTask) => window.gaf.createTask(task),
-    onSuccess: onStarted,
+    onSuccess: (sessionId) => {
+      if (sessionId) onStarted(sessionId);
+    },
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    create.mutate({ id, name, request });
+    create.mutate({ id, name, request, files });
   };
   const field = cn(fieldClass, 'block w-full px-3');
 
@@ -90,6 +99,34 @@ export function NewTaskScreen({
                   className="border-input focus-visible:ring-ring block w-full rounded-md border bg-transparent px-3 py-2 outline-none focus-visible:ring-2"
                 />
               </label>
+              <div role="group" aria-label="Input files" className="space-y-1">
+                <p className="font-medium">Input files (optional)</p>
+                <p className="text-muted-foreground">
+                  If the task reads files from this computer, add an example. The app copies it to
+                  the task’s input folder in Test, and Claude can read it. Use sample data if the
+                  real data is sensitive.
+                </p>
+                <ul>
+                  {files.map((file) => (
+                    <li key={file} className="flex items-center gap-1">
+                      <span className="min-w-0 break-all">{fileName(file)}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Remove ${fileName(file)}`}
+                        onClick={() => setFiles(files.filter((other) => other !== file))}
+                      >
+                        <X aria-hidden />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                <Button type="button" variant="outline" size="sm" onClick={() => choose.mutate()}>
+                  <Plus aria-hidden />
+                  Add files
+                </Button>
+              </div>
               {create.error && (
                 <p role="alert" className="text-destructive whitespace-pre-line">
                   {errorText(create.error)}

@@ -558,7 +558,17 @@ test('asks before Claude changes anything', async () => {
   await page.getByRole('button', { name: 'New task' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Stock Count');
   await page.getByLabel('What the task owner told you').fill('Create the draft, please.');
+  const sales = path.join(userData, 'sales.csv');
+  await writeFile(sales, 'product,total\n');
+  await app.evaluate(({ dialog }, file) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [file] });
+  }, sales);
+  await page.getByRole('button', { name: 'Add files' }).click();
+  await expect(page.getByRole('button', { name: 'Remove sales.csv' })).toBeVisible();
   await page.getByRole('button', { name: 'Create with Claude' }).click();
+  await expect(
+    page.getByText('Input files, already in work/Test/input/StockCount: sales.csv'),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Allow once' }).click();
   await page.getByRole('button', { name: 'Allow once' }).click();
   await page
@@ -567,6 +577,38 @@ test('asks before Claude changes anything', async () => {
     .click();
   await page.getByRole('button', { name: 'Task: Stock Count' }).click();
   await expect(page.getByText(/Still missing: Owner/)).toBeVisible();
+
+  // Its files are in the framework's folder. Replacing one needs a yes.
+  await page.getByRole('tab', { name: 'Files' }).click();
+  const input = page.getByRole('region', { name: 'Input files in Test' });
+  await expect(input).toContainText('sales.csv');
+  const copy = path.join(libraryPath, 'work/Test/input/StockCount/sales.csv');
+  await writeFile(sales, 'changed');
+  const answer = (response: number) =>
+    app.evaluate(({ dialog }, response) => {
+      dialog.showMessageBox = ((options: Electron.MessageBoxOptions) => {
+        dialog.showMessageBox = () => Promise.reject(new Error('Asked twice'));
+        (globalThis as unknown as { asked: string }).asked = `${options.message} ${response}`;
+        return Promise.resolve({ response, checkboxChecked: false });
+      }) as typeof dialog.showMessageBox;
+    }, response);
+  const asked = () => app.evaluate(() => (globalThis as unknown as { asked?: string }).asked);
+  const content = (file: string) => readFile(file, 'utf8').catch(() => undefined);
+  await answer(1);
+  await input.getByRole('button', { name: 'Add files' }).click();
+  await expect.poll(asked).toBe('Replace sales.csv in Test? 1');
+  await page.waitForTimeout(300);
+  expect(await content(copy)).toBe('product,total\n');
+  await answer(0);
+  await input.getByRole('button', { name: 'Add files' }).click();
+  await expect.poll(() => content(copy)).toBe('changed');
+  await page
+    .getByRole('region', { name: 'Input files in Production' })
+    .getByRole('button', { name: 'Add files' })
+    .click();
+  await expect
+    .poll(() => content(path.join(libraryPath, 'work/Production/input/StockCount/sales.csv')))
+    .toBe('changed');
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
   await page.getByRole('button', { name: 'All sessions' }).click();
   await page.getByRole('button', { name: /Write a note/ }).click();

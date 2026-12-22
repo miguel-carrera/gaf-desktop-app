@@ -13,6 +13,7 @@ import type {
   RunOutput,
   RunRecord,
   SharedLibrary,
+  TaskData,
   TaskDetail,
   TaskList,
   TaskRegistration,
@@ -187,6 +188,8 @@ export interface NewTask {
   name: string;
   /** Any text about the task, such as a message from its owner. */
   request: string;
+  /** Files from `chooseFiles`, which are copied to the task's input folder in Test. */
+  files?: string[];
 }
 
 /** A task definition that no longer says what the user approved. */
@@ -226,6 +229,14 @@ export interface IpcContract {
   };
   'runs:stop': { args: [runId: string]; result: boolean };
   'runs:output': { args: [runId: string]; result: RunOutput };
+  // In read-only mode, the "files:" channels only work for production.
+  'files:list': { args: [taskId: string]; result: TaskData };
+  'files:choose': { args: []; result: string[] };
+  'files:add': { args: [taskId: string, environment: Environment]; result: boolean };
+  'files:open-folder': {
+    args: [taskId: string, environment: Environment, kind: 'input' | 'output'];
+    result: void;
+  };
   'registry:get': { args: []; result: Registry };
   'libraries:list': { args: []; result: SharedLibrary[] };
   // The main process refuses every "actions:" channel unless the app is in developer mode.
@@ -244,7 +255,7 @@ export interface IpcContract {
   'sessions:list': { args: []; result: SessionList };
   'sessions:get': { args: [id: string]; result: SessionDetail };
   'sessions:start': { args: [message: string, taskId?: string]; result: string };
-  'sessions:create-task': { args: [task: NewTask]; result: string };
+  'sessions:create-task': { args: [task: NewTask]; result: string | null };
   'sessions:validation': { args: [taskId: string]; result: ValidationState };
   'sessions:definition': { args: [id: string]; result: DefinitionChange | null };
   'sessions:approve-definition': { args: [id: string, definition: string]; result: void };
@@ -309,6 +320,18 @@ export interface GafApi {
   getRunOutput(runId: string): Promise<RunOutput>;
   onRunOutput(callback: (runId: string) => void): () => void;
   onOpenRun(callback: (link: RunLink) => void): () => void;
+  /** The files that a task reads and writes, in the framework's folders. */
+  listFiles(taskId: string): Promise<TaskData>;
+  /** Opens a file picker. Returns an empty list if the user cancels. */
+  chooseFiles(): Promise<string[]>;
+  /** Lets the user choose files, and copies them to the task's input folder. */
+  addFiles(taskId: string, environment: Environment): Promise<boolean>;
+  /** Shows a folder in Finder or Explorer, and creates it if needed. */
+  openFilesFolder(
+    taskId: string,
+    environment: Environment,
+    kind: 'input' | 'output',
+  ): Promise<void>;
   getRegistry(): Promise<Registry>;
   listLibraries(): Promise<SharedLibrary[]>;
 
@@ -332,8 +355,11 @@ export interface GafApi {
   getSession(id: string): Promise<SessionDetail>;
   /** Starts a session about a task, or about the whole active workspace, and returns its ID. */
   startSession(message: string, taskId?: string): Promise<string>;
-  /** Starts a session in which Claude creates a new task, and returns its ID. */
-  createTask(task: NewTask): Promise<string>;
+  /**
+   * Starts a session in which Claude creates a new task, and returns its ID, or null if the user
+   * doesn't want to replace an input file.
+   */
+  createTask(task: NewTask): Promise<string | null>;
   getValidation(taskId: string): Promise<ValidationState>;
   /** What changed in the session's task definition since the user approved it, if anything. */
   getDefinitionChange(id: string): Promise<DefinitionChange | null>;

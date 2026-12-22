@@ -23,6 +23,7 @@ import { Markdown } from '@/components/markdown';
 import { RunForm } from '@/components/run-form';
 import { RunList } from '@/components/run-list';
 import { SessionList, SessionStarter, SessionView, type Suggestion } from '@/components/sessions';
+import { TaskFiles } from '@/components/task-files';
 import { Button } from '@/components/ui/button';
 import { ValidationReport } from '@/components/validation';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -568,6 +569,7 @@ export function TaskDetailScreen({
               <TabsList aria-label="Task">
                 <TabsTrigger value="overview">Overview</TabsTrigger>
                 <TabsTrigger value="runs">Run history</TabsTrigger>
+                <TabsTrigger value="files">Files</TabsTrigger>
                 <TabsTrigger value="documentation">Documentation</TabsTrigger>
                 {isDeveloper && <TabsTrigger value="sessions">Sessions</TabsTrigger>}
               </TabsList>
@@ -581,6 +583,9 @@ export function TaskDetailScreen({
                   isDeveloper={isDeveloper}
                   openRunId={openRunId}
                 />
+              </TabsContent>
+              <TabsContent value="files">
+                <TaskFiles workspaceId={workspaceId} taskId={taskId} isDeveloper={isDeveloper} />
               </TabsContent>
               <TabsContent value="documentation">
                 <Documentation task={task} />

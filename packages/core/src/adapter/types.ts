@@ -4,6 +4,22 @@
 
 export type Environment = 'test' | 'production';
 
+export interface DataFile {
+  name: string;
+  /** In bytes. */
+  size: number;
+  changedAt: string;
+}
+
+/** A folder for the files that a task reads or writes. It may not exist yet. */
+export interface DataFolder {
+  /** Relative to the automations library. */
+  path: string;
+  files: DataFile[];
+}
+
+export type TaskData = Record<Environment, { input: DataFolder; output: DataFolder }>;
+
 /** What the user enters to create a workspace. */
 export interface NewWorkspace {
   name: string;

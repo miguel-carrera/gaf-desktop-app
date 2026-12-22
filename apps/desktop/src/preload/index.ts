@@ -34,6 +34,11 @@ const api: GafApi = {
   getRunOutput: (runId) => invoke('runs:output', runId),
   onRunOutput: (callback) => subscribe('run:output', callback),
   onOpenRun: (callback) => subscribe('run:open', callback),
+  listFiles: (taskId) => invoke('files:list', taskId),
+  chooseFiles: () => invoke('files:choose'),
+  addFiles: (taskId, environment) => invoke('files:add', taskId, environment),
+  openFilesFolder: (taskId, environment, kind) =>
+    invoke('files:open-folder', taskId, environment, kind),
   getRegistry: () => invoke('registry:get'),
   listLibraries: () => invoke('libraries:list'),
   listActions: () => invoke('actions:list'),

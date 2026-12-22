@@ -803,17 +803,29 @@ it.each([
 });
 
 it('creates a task with Claude from pasted text', async () => {
+  const chooseFiles = vi
+    .fn<Window['gaf']['chooseFiles']>()
+    .mockResolvedValueOnce(['/home/a/sales.csv', '/home/a/old.csv'])
+    .mockResolvedValueOnce(['/home/a/sales.csv']);
   const createTask = vi
     .fn<Window['gaf']['createTask']>()
     .mockRejectedValueOnce(new Error('There is already a task.'))
     .mockResolvedValueOnce('s1');
-  renderApp({ ...developer, createTask, getSession: () => Promise.resolve(session) });
+  renderApp({
+    ...developer,
+    createTask,
+    chooseFiles,
+    getSession: () => Promise.resolve(session),
+  });
   await press('New task');
   const type = async (label: string, value: string) =>
     fireEvent.change(await screen.findByLabelText(label), { target: { value } });
   await type('Name', 'Relatório de Vendas!');
   expect(screen.getByLabelText<HTMLInputElement>('Task ID').value).toBe('relatorio-de-vendas');
   await type('What the task owner told you', 'Every Monday…');
+  await press('Add files');
+  await press('Remove old.csv');
+  await press('Add files');
   await press('Create with Claude');
   expect((await screen.findByRole('alert')).textContent).toBe('There is already a task.');
   await type('Task ID', 'vendas');
@@ -823,7 +835,53 @@ it('creates a task with Claude from pasted text', async () => {
     id: 'vendas',
     name: 'Relatório de Vendas!',
     request: 'Every Monday…',
+    files: ['/home/a/sales.csv'],
   });
+});
+
+it.each([
+  ['developer', ['Test', 'Production']],
+  ['readonly', ['Production']],
+])('shows the files of a task in %s mode', async (mode, places) => {
+  const empty = (path: string) => ({ path, files: [] });
+  const sales = { name: 'sales.csv', size: 1200, changedAt: '2026-01-02T10:00:00Z' };
+  const addFiles = vi
+    .fn<Window['gaf']['addFiles']>()
+    .mockRejectedValueOnce(new Error('The disk is full.'))
+    .mockResolvedValue(true);
+  const openFilesFolder = vi.fn<Window['gaf']['openFilesFolder']>().mockResolvedValue();
+  const listFiles = vi.fn(() =>
+    Promise.resolve({
+      test: { input: empty('work/Test/input/A'), output: empty('work/Test/output/A') },
+      production: {
+        input: { path: 'work/Production/input/A', files: [sales] },
+        output: empty('work/Production/output/A'),
+      },
+    }),
+  );
+  renderApp({
+    ...(mode === 'developer' && developer),
+    listFiles,
+    addFiles,
+    openFilesFolder,
+  });
+  await press('Sales Summary');
+  fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Files' }));
+  const input = await screen.findByRole('region', { name: 'Input files in Production' });
+  expect(input.textContent).toContain('work/Production/input/A');
+  expect(input.textContent).toContain('sales.csv2 KB');
+  expect(screen.getAllByRole('region', { name: /^Input files/ })).toHaveLength(places.length);
+  fireEvent.click(within(input).getByRole('button', { name: 'Add files' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('The disk is full.');
+  fireEvent.click(within(input).getByRole('button', { name: 'Add files' }));
+  await vi.waitFor(() => expect(listFiles).toHaveBeenCalledTimes(3));
+  expect(addFiles).toHaveBeenLastCalledWith('Sales Summary', 'production');
+  const output = screen.getByRole('region', { name: 'Output files in Production' });
+  expect(within(output).queryByRole('button', { name: 'Add files' })).toBeNull();
+  fireEvent.click(within(output).getByRole('button', { name: 'Open folder' }));
+  await vi.waitFor(() =>
+    expect(openFilesFolder).toHaveBeenCalledWith('Sales Summary', 'production', 'output'),
+  );
 });
 
 it('offers no changes in read-only mode', async () => {

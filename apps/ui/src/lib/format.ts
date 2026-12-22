@@ -65,6 +65,12 @@ export function successRate({ success, failed }: { success: number; failed: numb
 export const errorText = (error: Error): string =>
   error.message.replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, '');
 
+/** Rounds up, so that only an empty file has 0 KB. */
+export const fileSize = (bytes: number): string =>
+  bytes < 1_000_000
+    ? `${Math.ceil(bytes / 1000)} KB`
+    : `${(bytes / 1_000_000).toLocaleString('en', { maximumFractionDigits: 1 })} MB`;
+
 export const clockTime = (iso: string): string =>
   new Date(iso).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 

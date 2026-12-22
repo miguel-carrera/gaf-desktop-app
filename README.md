@@ -67,11 +67,19 @@ The app runs a task with the user's own Node, in the task's folder. It keeps a r
 - Closing the window doesn't stop running tasks. Quitting the app asks first.
 - A task gets the same environment variables as the app. An app opened from Finder or the Dock doesn't have the variables that are set in the shell's startup files.
 
+### Files of a task
+
+The **Files** tab of a task shows the files that it reads and writes on this computer, in the framework's folders: `work/Test/input/SummarizeSales` for the task `summarize-sales`, and the same for `output` and `Production`. The pattern comes from `local_filesystem` in the workspace's `project-config.yaml`.
+
+- **Add files** copies the chosen files to the input folder, and creates it if needed. It asks before it replaces a file. **Open folder** shows the folder in Finder or Explorer.
+- Read-only users only see and add production files.
+- A deploy doesn't copy these files, and Git ignores the `work` folder.
+
 ## Changing tasks
 
 In developer mode, a task goes through these steps:
 
-1. **New task:** the user enters a name and pastes what the task owner wrote. Claude writes the definition as a draft, marks what is missing as `TODO`, and asks about it.
+1. **New task:** the user enters a name and pastes what the task owner wrote. Claude writes the definition as a draft, marks what is missing as `TODO`, and asks about it. Input files that the user adds here are copied to the task's input folder in Test, so that Claude can read them.
 2. **Approve and start development:** possible once the definition has an owner, complexity, goal, success measure, data source, required fields, trigger, steps, constraints ("none" is fine), and output. This sets `APPROVED` and then `IN_DEVELOPMENT`, and updates the catalog with the definition's values.
 3. **Validate with Claude:** Claude goes through the Phase 3 checklist and saves a report with its proof. The app adds how the last Test run went. The user reads both and confirms with **Mark as validated**.
 4. **Deploy:** possible only while the report is about the task's current files. After any other change, the app asks to validate again.
@@ -147,7 +155,7 @@ In developer mode, users can work on a task with Claude: they open the task and 
   - It can only change the workspace, temporary files, package caches such as `~/.npm`, and Claude Code's own files. The task catalog and Claude Code's settings are locked too.
   - It can't read the rest of the home folder or other disks. The exceptions are developer tools and their settings, which include `~/.npmrc`, and `package.json`, `.git`, and `CLAUDE.md` in the folders above the workspace.
   - It can't open other apps or start background jobs. It can still use the internet and read the system's own files.
-  - The user can't allow an exception. Files from elsewhere must be copied into the workspace, and a task that uses files outside it is tested with **Run in Test**, which has no such limits.
+  - The user can't allow an exception. Files from elsewhere must be added to the workspace, for example in the task's **Files** tab, and a task that uses files outside it is tested with **Run in Test**, which has no such limits.
 - Sessions use the GAF skills in `apps/desktop/plugin`. They don't load the user's or the workspace's own Claude Code settings, hooks, `CLAUDE.md` files, or MCP servers.
 - Each session is saved in the `sessions` folder of the app's data folder. Claude Code keeps its own copy, which it needs to continue a session.
 - Only one session at a time can work in a workspace. Closing the window doesn't stop it.
