@@ -219,6 +219,23 @@ export class BaseActions {
     };
   }
 
+  /** Gives up an update of a deployed task. */
+  async cancelUpdate(taskId: string): Promise<PlannedAction> {
+    const { name, production, cancelUpdate } = await this.adapter.getTask(taskId);
+    if (!cancelUpdate) throw new Error('The task has no update to cancel.');
+    if (cancelUpdate.blockedBy) throw new Error(cancelUpdate.blockedBy);
+    const version = production?.version ? `Version ${production.version}` : 'The live version';
+    return {
+      title: `Cancel the update of ${name}`,
+      effect:
+        `${version} stays in production, and the catalog describes it again. The changes in ` +
+        `Test/${taskId} are kept, so the next update starts from them unless you replace that ` +
+        `folder with a copy of Production/${taskId}.`,
+      script: 'cancel-update.js',
+      args: [taskId],
+    };
+  }
+
   async publish(category: string, name: string, bump: VersionBump): Promise<PlannedAction> {
     if (!['major', 'minor', 'patch'].includes(bump)) throw new Error('Choose a version type.');
     const library = (await this.adapter.listLibraries()).find(

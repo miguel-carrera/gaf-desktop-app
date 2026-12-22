@@ -22,7 +22,7 @@ import { CATALOG_FILE, parseCatalog, type CatalogEntry } from './catalog';
 import { errorMessage, isFile, isFolder, listFilesBelow, listFolder, readText } from './files';
 import { findUnpublished, isPublished, listLibraries } from './libraries';
 import { findMissingParts, fullVersion } from './definition';
-import { findNextSteps, supportsValidated } from './lifecycle';
+import { findCancelUpdate, findNextSteps, supportsValidated } from './lifecycle';
 import { parseParameters } from './parameters';
 import { parseManifest, parseTaskDefinition, type TaskDefinition } from './task-files';
 import { readRegistry } from './registry';
@@ -148,6 +148,7 @@ export class BaseAdapter implements TierAdapter {
       parameters,
       unpublishedLibraries,
       ...steps,
+      ...(await findCancelUpdate(this.#brain, task)),
       ...(definitionText !== undefined && { definition: definitionText }),
       ...(automationDoc !== undefined && { automationDoc }),
       ...(manifestText !== undefined && { manifestText }),

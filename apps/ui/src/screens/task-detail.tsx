@@ -276,9 +276,14 @@ function Lifecycle({
   onReadDefinition: () => void;
   onShowSession: (sessionId: string) => void;
 }) {
-  const { nextStep, otherStep, unpublishedLibraries, status } = task;
+  const { nextStep, otherStep, cancelUpdate, unpublishedLibraries, status } = task;
   const libraries = useLibraries(workspaceId);
-  const advance = useAction((target: string) => window.gaf.advanceTask(task.id, target));
+  // One action for all buttons, so that only the last result is shown.
+  const advance = useAction((target: NextStep['status'] | 'CANCEL_UPDATE') =>
+    target === 'CANCEL_UPDATE'
+      ? window.gaf.cancelUpdate(task.id)
+      : window.gaf.advanceTask(task.id, target),
+  );
   const validate = useMutation({
     mutationFn: () => window.gaf.startSession(VALIDATION_MESSAGE, task.id),
     onSuccess: onShowSession,
@@ -359,6 +364,26 @@ function Lifecycle({
         </p>
       )}
       <ActionOutcome action={advance} />
+      {cancelUpdate && (
+        <div className="flex items-center gap-4 border-t pt-3">
+          <div className="mr-auto space-y-1">
+            <p>
+              If the update is no longer needed, cancel it.{' '}
+              {task.production?.version
+                ? `Version ${task.production.version} stays in production.`
+                : 'The live version stays in production.'}
+            </p>
+            {cancelUpdate.blockedBy && <p className="text-warning">{cancelUpdate.blockedBy}</p>}
+          </div>
+          <Button
+            variant="ghost"
+            disabled={cancelUpdate.blockedBy !== undefined || advance.isPending}
+            onClick={() => advance.mutate('CANCEL_UPDATE')}
+          >
+            Cancel update
+          </Button>
+        </div>
+      )}
       {needsValidation && validation.data && <ValidationReport validation={validation.data} />}
       {unpublished && unpublished.length > 0 && (
         <div className="space-y-3 border-t pt-3">

@@ -62,6 +62,7 @@ export function registerIpcHandlers(
   handle('actions:list', () => actions.list());
   handle('actions:register', (task) => actions.register(task));
   handle('actions:advance', (taskId, status) => actions.advance(taskId, status));
+  handle('actions:cancel-update', (taskId) => actions.cancelUpdate(taskId));
   handle('actions:publish', (category, name, bump) => actions.publish(category, name, bump));
 
   handle('claude:get', () => sessions.findClaude());

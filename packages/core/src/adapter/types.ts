@@ -174,6 +174,8 @@ export interface TaskDetail extends TaskSummary {
   nextStep?: NextStep;
   /** A less common step: retiring a deployed task, or validating a task again. */
   otherStep?: NextStep;
+  /** Set while a deployed task is updated. The update can be given up unless it says why not. */
+  cancelUpdate?: Pick<NextStep, 'blockedBy'>;
   /** Shared libraries of the task that must be published before it can be deployed. */
   unpublishedLibraries: string[];
 }

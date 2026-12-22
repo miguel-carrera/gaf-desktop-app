@@ -335,6 +335,7 @@ if (require.main === module) {
 module.exports = {
   registerOrUpdateTask,
   getCatalogEntry,
+  findProduction,
   getCatalogStatus,
   resolveLocation,
   defaultLocation,

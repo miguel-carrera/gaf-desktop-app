@@ -87,6 +87,22 @@ export class ActionService implements TaskActions {
     return this.#perform(this.#planStatus(active, adapter, taskId, status));
   }
 
+  cancelUpdate(taskId: string): Promise<ActionRecord | null> {
+    const { active: workspace, adapter } = this.workspaces;
+    const actions = new BaseActions(workspace, adapter);
+    const { libraryPath } = workspace;
+    return this.#perform({
+      workspace,
+      make: async () => {
+        const action = await actions.cancelUpdate(taskId);
+        // Changes to the definition don't have to be approved to be given up.
+        await this.sessions().checkAdvance(libraryPath, taskId, { approvesDefinition: true });
+        return action;
+      },
+      onSuccess: () => this.sessions().setApproved(libraryPath, taskId, false),
+    });
+  }
+
   publish(category: string, name: string, bump: VersionBump): Promise<ActionRecord | null> {
     const { active: workspace, adapter } = this.workspaces;
     const actions = new BaseActions(workspace, adapter);

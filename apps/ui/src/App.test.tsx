@@ -694,6 +694,35 @@ it('shows the version in production next to the status of an update', async () =
   expect(screen.getByText('Update: In development')).toBeDefined();
 });
 
+it('cancels an update of a deployed task', async () => {
+  let isUpdate = true;
+  const cancelUpdate = vi.fn(() => {
+    isUpdate = false;
+    return Promise.resolve(record({ title: 'Cancel the update of New Report' }));
+  });
+  renderApp({
+    ...developer,
+    cancelUpdate,
+    getTask: (id) =>
+      Promise.resolve({
+        ...detail(id),
+        production: { version: '1.0.0' },
+        ...(isUpdate
+          ? { status: 'DRAFT', nextStep: { status: 'IN_DEVELOPMENT' }, cancelUpdate: {} }
+          : { status: 'ACTIVE', nextStep: { status: 'DRAFT' } }),
+      }),
+  });
+  await press('New Report');
+  expect(await screen.findByText(/Version 1.0.0 stays in production/)).toBeDefined();
+  await press('Cancel update');
+  expect(cancelUpdate).toHaveBeenCalledWith('New Report');
+  expect((await screen.findByRole('status')).textContent).toBe(
+    'Done: Cancel the update of New Report',
+  );
+  expect(await screen.findByRole('button', { name: 'Start an update' })).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Cancel update' })).toBeNull();
+});
+
 const report: ValidationState = {
   stage: 'passed',
   checks: [{ name: 'Secrets', result: 'pass', evidence: 'Searched every file.' }],

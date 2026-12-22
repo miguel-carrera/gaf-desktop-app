@@ -1,6 +1,6 @@
 import path from 'node:path';
-import type { NextStep, TaskSummary } from '../adapter/types';
-import { readText } from './files';
+import type { NextStep, TaskDetail, TaskSummary } from '../adapter/types';
+import { isFile, readText } from './files';
 import { parseAllowedValues } from './registry';
 
 /** Whether this workspace's framework knows the VALIDATED status. Older versions don't. */
@@ -21,6 +21,20 @@ interface TaskState {
   unpublishedLibraries: string[];
   validatedIsSupported: boolean;
   hasTestCopy: boolean;
+}
+
+const UPDATE_STATUSES = new Set(['DRAFT', 'APPROVED', 'IN_DEVELOPMENT', 'VALIDATED']);
+
+/** Whether the task has an update that can be given up, so that only its live version is left. */
+export async function findCancelUpdate(
+  brainPath: string,
+  { inCatalog, production, status }: TaskSummary,
+): Promise<Pick<TaskDetail, 'cancelUpdate'>> {
+  if (!inCatalog || !production || !UPDATE_STATUSES.has(status)) return {};
+  if (await isFile(path.join(brainPath, 'scripts/cancel-update.js'))) return { cancelUpdate: {} };
+  return {
+    cancelUpdate: { blockedBy: 'The framework in this workspace can’t cancel updates yet.' },
+  };
 }
 
 /** The steps that a task can take next, and what stands in their way. */

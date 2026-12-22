@@ -9,7 +9,7 @@ const path = require('path');
 const fs = require('fs');
 const YAML = require('yaml');
 const { AUTOMATIONS_LIBRARY_PATH } = require('./config.js');
-const { registerOrUpdateTask, getCatalogEntry } = require('./register-task.js');
+const { registerOrUpdateTask, getCatalogEntry, findProduction } = require('./register-task.js');
 const { readTaskDefinitionField } = require('./lib/task-definition.js');
 
 /** Catalog fields that an update can change, by their name in task-definition.md. */
@@ -49,9 +49,10 @@ function main() {
 
   const entry = getCatalogEntry(taskId);
   if (!entry) stop('The task is not registered: ' + taskId);
-  const { production } = entry;
-  if (production?.status !== 'ACTIVE') stop('The catalog has no live version of ' + taskId + '.');
-  if (entry.status === 'ACTIVE') stop('The task has no update in progress.');
+  // An update that started before the catalog had this record is found in the Production folder.
+  const production = entry.production || findProduction(taskId, entry);
+  if (production?.status !== 'ACTIVE') stop('There is no live version of ' + taskId + '.');
+  if (entry.status === 'ACTIVE' || entry.status === 'DEPRECATED') stop('The task has no update in progress.');
 
   const folder = path.join(AUTOMATIONS_LIBRARY_PATH, production.location);
   if (!fs.existsSync(folder)) stop('The live version is missing: ' + folder);

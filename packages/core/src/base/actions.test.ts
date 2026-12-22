@@ -231,6 +231,17 @@ describe('BaseActions', () => {
     expect(older).not.toContain('production:\n');
     await writeFile(file, older);
     expect((await adapter.getTask('daily-sales-summary')).issues).toEqual([]);
+    // Also if the update started before there was a record.
+    const midUpdate = older.replace(
+      /( {2}daily-sales-summary:\n[^]*?status: )ACTIVE([^]*?environment: )production/,
+      '$1DRAFT$2test',
+    );
+    expect(midUpdate).not.toBe(older);
+    await writeFile(file, midUpdate);
+    expect((await run(await actions.cancelUpdate('daily-sales-summary'))).succeeded).toBe(true);
+    expect((await adapter.getTask('daily-sales-summary')).status).toBe('ACTIVE');
+
+    await writeFile(file, older);
     await advance('daily-sales-summary', 'DRAFT');
     const { entries } = parseCatalog(await readFile(file, 'utf8'));
     expect(entries.get('daily-sales-summary')?.production).toEqual({
@@ -238,6 +249,29 @@ describe('BaseActions', () => {
       version: '1.0.0',
       location: 'Production/daily-sales-summary',
     });
+  });
+
+  it('cancels an update in any status, but nothing else', async () => {
+    const id = 'daily-sales-summary';
+    await expect(actions.cancelUpdate(id)).rejects.toThrow('no update to cancel');
+    await expect(actions.cancelUpdate('weekly-returns-report')).rejects.toThrow('no update');
+    await expect(actions.cancelUpdate('legacy-order-export')).rejects.toThrow('no update');
+
+    const before = await adapter.getTask(id);
+    const script = path.join(sample.brainPath, 'scripts/cancel-update.js');
+    for (const steps of [['DRAFT'], ['DRAFT', 'IN_DEVELOPMENT', 'VALIDATED']]) {
+      for (const status of steps) await advance(id, status);
+      const action = await actions.cancelUpdate(id);
+      expect(action).toMatchObject({ script: 'cancel-update.js', args: [id] });
+      expect(action.effect).toContain('Version 1.0.0 stays in production');
+      expect((await run(action)).succeeded).toBe(true);
+      expect(await adapter.getTask(id)).toEqual(before);
+    }
+
+    // Older versions of the framework don't have the script.
+    await advance(id, 'DRAFT');
+    await rm(script);
+    await expect(actions.cancelUpdate(id)).rejects.toThrow('can’t cancel updates yet');
   });
 
   it('stops after the first call of a script fails', async () => {

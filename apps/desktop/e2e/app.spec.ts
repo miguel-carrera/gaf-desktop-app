@@ -310,6 +310,7 @@ test('changes tasks with the framework scripts, only in developer mode', async (
         gaf.listActions(),
         gaf.registerTask({} as Parameters<GafApi['registerTask']>[0]),
         gaf.advanceTask('customer-feedback-digest', 'IN_DEVELOPMENT'),
+        gaf.cancelUpdate('daily-sales-summary'),
         gaf.createTask({ id: 'new', name: 'New', request: 'Text' }),
         gaf.getValidation('customer-feedback-digest'),
         gaf.publishLibrary('utils', 'csv-summary', 'patch'),
@@ -319,7 +320,7 @@ test('changes tasks with the framework scripts, only in developer mode', async (
     },
     { name: 'Sample', brainPath, libraryPath: path.join(root, 'gaf-automations-library') },
   );
-  expect(refusals).toHaveLength(6);
+  expect(refusals).toHaveLength(7);
   for (const refusal of refusals) expect(refusal).toContain('only available in developer mode');
   expect(await catalog()).toBe(original);
 
@@ -383,13 +384,20 @@ test('changes tasks with the framework scripts, only in developer mode', async (
   await expect(approve).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Run now' })).toBeEnabled();
 
+  // The update can be given up.
+  await page.getByRole('button', { name: 'Cancel update' }).click();
+  await expect(page.getByText('Done: Cancel the update of Daily Sales Summary')).toBeVisible();
+  expect((await details()).at(-1)).toContain('node scripts/cancel-update.js daily-sales-summary');
+  await expect(page.getByRole('button', { name: 'Start an update' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Cancel update' })).toBeHidden();
+
   await page.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.getByRole('button', { name: 'Low Stock Alert' }).click();
   await page.getByRole('button', { name: 'Publish' }).click();
   await expect(page.getByText('Published: 1.0.0')).toBeVisible();
 
   await page.getByRole('button', { name: 'Changes' }).click();
-  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(3);
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(4);
 });
 
 // The stand-in is a script, which Windows can't start as a program.

@@ -153,7 +153,7 @@ function workspaceNotes(
     `- Core knowledge (gaf-core-knowledge): ${brainPath}. The task catalog is task-registry/task-catalog.yaml.`,
     'Use the "gaf" skills for GAF work, starting with gaf-workflow-orchestrator.',
     'Only develop in Test. Production code is locked: it only changes when the user deploys a task. If a task has no copy in Test, tell the user and stop.',
-    'Never edit the task catalog, and never run register-task.js, deploy-task.js, cancel-update.js, or publish-library.js yourself, even if a skill says so. The user deploys and retires tasks and publishes libraries with buttons in GAF Console.',
+    'Never edit the task catalog, and never run register-task.js, deploy-task.js, cancel-update.js, or publish-library.js yourself, even if a skill says so. The user deploys and retires tasks, cancels updates, and publishes libraries with buttons in GAF Console.',
     'To look at files, use the Read, Glob, and Grep tools, one file at a time. Commands interrupt the user with a question, so only use them for what those tools can’t do.',
     ...(isConfined
       ? [

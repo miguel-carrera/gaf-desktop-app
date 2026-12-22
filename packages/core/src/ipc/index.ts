@@ -231,6 +231,7 @@ export interface IpcContract {
   'actions:list': { args: []; result: ActionRecord[] };
   'actions:register': { args: [task: TaskRegistration]; result: ActionRecord | null };
   'actions:advance': { args: [taskId: string, status: string]; result: ActionRecord | null };
+  'actions:cancel-update': { args: [taskId: string]; result: ActionRecord | null };
   'actions:publish': {
     args: [category: string, name: string, bump: VersionBump];
     result: ActionRecord | null;
@@ -314,6 +315,8 @@ export interface GafApi {
   registerTask(task: TaskRegistration): Promise<ActionRecord | null>;
   /** Moves a task to `status`, which must be its `nextStep` or `otherStep`. */
   advanceTask(taskId: string, status: string): Promise<ActionRecord | null>;
+  /** Gives up an update of a deployed task, if it has `cancelUpdate`. */
+  cancelUpdate(taskId: string): Promise<ActionRecord | null>;
   publishLibrary(category: string, name: string, bump: VersionBump): Promise<ActionRecord | null>;
 
   /** Finds the user's Claude Code and how they are signed in. */

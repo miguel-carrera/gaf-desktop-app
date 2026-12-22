@@ -76,7 +76,7 @@ In developer mode, a task goes through these steps:
 3. **Validate with Claude:** Claude goes through the Phase 3 checklist and saves a report with its proof. The app adds how the last Test run went. The user reads both and confirms with **Mark as validated**.
 4. **Deploy:** possible only while the report is about the task's current files. After any other change, the app asks to validate again.
 
-**Start an update** takes the Test copy of a deployed task back to draft, and the same steps follow. Production keeps the old version until the deploy, and read-only users see no difference. The task's page shows both, such as "In production: version 1.0.0" and "Update: In development".
+**Start an update** takes the Test copy of a deployed task back to draft, and the same steps follow. Production keeps the old version until the deploy, and read-only users see no difference. The task's page shows both, such as "In production: version 1.0.0" and "Update: In development". **Cancel update** gives the update up with `cancel-update.js`: the catalog describes the production version again, and the changes in Test are kept.
 
 Validation reports are in `validations.json` in the app's data folder, so they belong to one computer. A task that was validated elsewhere must be validated again before this app deploys it. The framework's scripts don't know about the reports: running them in a terminal skips this check.
 

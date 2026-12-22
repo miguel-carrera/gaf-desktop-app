@@ -38,6 +38,7 @@ const api: GafApi = {
   listActions: () => invoke('actions:list'),
   registerTask: (task) => invoke('actions:register', task),
   advanceTask: (taskId, status) => invoke('actions:advance', taskId, status),
+  cancelUpdate: (taskId) => invoke('actions:cancel-update', taskId),
   publishLibrary: (category, name, bump) => invoke('actions:publish', category, name, bump),
   getClaude: () => invoke('claude:get'),
   chooseClaude: () => invoke('claude:choose'),
