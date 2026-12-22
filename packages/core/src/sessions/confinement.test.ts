@@ -133,7 +133,7 @@ describe.skipIf(!canConfine())('the limits of the system', () => {
   });
 });
 
-it.each([
+it.skipIf(!canConfine()).each([
   ['Projects/brain/notes.md', true, true],
   ['Projects/other/file', false, false],
   ['.ssh/key', false, false],
