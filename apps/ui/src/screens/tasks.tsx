@@ -4,14 +4,14 @@ import { useState } from 'react';
 import {
   Empty,
   IssueList,
-  LifecycleBadge,
   QueryView,
   RunStatusLabel,
   SearchField,
   SelectField,
+  TaskStatus,
 } from '@/components/common';
 import { Button } from '@/components/ui/button';
-import { fullTime, LIFECYCLE, successRate, timeAgo, valueLabel } from '@/lib/format';
+import { fullTime, LIFECYCLE, statusLabel, successRate, timeAgo, valueLabel } from '@/lib/format';
 import { useTasks } from '@/queries';
 
 function LastRun({ run, now }: { run: RunRecord | undefined; now: number }) {
@@ -62,7 +62,7 @@ function TaskRow({
         <IssueList issues={task.issues} explain={explainIssues} />
       </td>
       <td className="py-3 pr-4">
-        <LifecycleBadge status={task.status} />
+        <TaskStatus task={task} />
       </td>
       <td className="py-3 pr-4">
         <LastRun run={task.lastRun} now={now} />
@@ -77,13 +77,13 @@ function TaskTable({
   now,
   isDeveloper,
   onOpenTask,
-  onRegister,
+  onNewTask,
 }: {
   list: TaskList;
   now: number;
   isDeveloper: boolean;
   onOpenTask: (taskId: string) => void;
-  onRegister: () => void;
+  onNewTask: () => void;
 }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -118,14 +118,10 @@ function TaskTable({
           onChange={setStatus}
           options={[
             { value: '', label: 'All statuses' },
-            ...statuses.map((value) => ({ value, label: valueLabel(value) })),
+            ...statuses.map((value) => ({ value, label: statusLabel(value) })),
           ]}
         />
-        {isDeveloper && (
-          <Button variant="outline" onClick={onRegister}>
-            Register a task
-          </Button>
-        )}
+        {isDeveloper && <Button onClick={onNewTask}>New task</Button>}
       </header>
 
       {withIssues > 0 && (
@@ -159,7 +155,7 @@ function TaskTable({
           <thead className="text-muted-foreground text-xs">
             <tr>
               <th className="pb-2 font-normal">Task</th>
-              <th className="w-36 pb-2 font-normal">Status</th>
+              <th className="w-48 pb-2 font-normal">Status</th>
               <th className="w-44 pb-2 font-normal">Last run</th>
               <th className="w-24 pb-2 font-normal">Success rate</th>
             </tr>
@@ -194,12 +190,12 @@ export function TasksScreen({
   workspaceId,
   mode,
   onOpenTask,
-  onRegister,
+  onNewTask,
 }: {
   workspaceId: string;
   mode: AppMode;
   onOpenTask: (taskId: string) => void;
-  onRegister: () => void;
+  onNewTask: () => void;
 }) {
   const query = useTasks(workspaceId);
   return (
@@ -210,7 +206,7 @@ export function TasksScreen({
           now={query.dataUpdatedAt}
           isDeveloper={mode === 'developer'}
           onOpenTask={onOpenTask}
-          onRegister={onRegister}
+          onNewTask={onNewTask}
         />
       )}
     </QueryView>

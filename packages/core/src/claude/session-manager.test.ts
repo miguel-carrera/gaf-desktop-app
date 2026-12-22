@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Options, query, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TaskActions } from './console-tools';
 import { SessionManager } from './session-manager';
 
 const workspace = { brainPath: '/shop/brain', libraryPath: '/shop/library' };
@@ -30,10 +31,18 @@ const done = message({ type: 'result', subtype: 'success', is_error: false, resu
 type Script = (options: Options, prompt: string) => AsyncGenerator<SDKMessage>;
 
 let folder: string;
+let taskActions: { [K in keyof TaskActions]: ReturnType<typeof vi.fn<TaskActions[K]>> };
 let calls: { prompt: string; options: Options }[];
 beforeEach(async () => {
   folder = await mkdtemp(path.join(tmpdir(), 'gaf-sessions-'));
   calls = [];
+  taskActions = {
+    preview: vi.fn<TaskActions['preview']>(() =>
+      Promise.resolve({ summary: 'Claude wants to change it', reason: 'Effect', details: [] }),
+    ),
+    run: vi.fn<TaskActions['run']>(() => Promise.resolve('Updated')),
+    saveReport: vi.fn<TaskActions['saveReport']>(() => Promise.resolve()),
+  };
 });
 afterEach(() => rm(folder, { recursive: true, maxRetries: 5 }));
 
@@ -51,6 +60,7 @@ function open(script: Script, onChange = vi.fn(), lockProduction = false) {
   return SessionManager.open(folder, {
     pluginPath: '/plugin',
     onChange,
+    taskActions,
     startQuery,
     lockProduction,
   });
@@ -358,7 +368,7 @@ describe('a session about a task', () => {
     ['library/Test/renamer/run.js', undefined],
     ['library/Test/other/run.js', 'another task: other'],
     ['library/shared/utils/a.js', 'shared library'],
-    ['brain/task-registry/task-catalog.yaml', 'core knowledge'],
+    ['brain/templates/a.md', 'core knowledge'],
   ])('warns about unusual places: %s', async (file, warning) => {
     const manager = await open(async function* (options) {
       await ask(options, 'Write', { file_path: path.join(root, file), content: '' });
@@ -370,6 +380,161 @@ describe('a session about a task', () => {
     if (warning) expect(reason).toContain(warning);
     else expect(reason).toBeUndefined();
     await manager.stopAll();
+  });
+
+  const status = (value: string) => ({ ...turn, task: { ...task, status: value } });
+  const catalog = async (value: string) => {
+    const file = path.join(shop.brainPath, 'task-registry/task-catalog.yaml');
+    await mkdir(path.dirname(file), { recursive: true });
+    const entry = { name: 'Renamer', status: value, location: 'x', environment: 'test' };
+    await writeFile(file, JSON.stringify({ version: '1.0', registered_tasks: { renamer: entry } }));
+  };
+  const write = (options: Options, file: string, id: string) =>
+    ask(options, 'Write', { file_path: file, content: 'x' }, id);
+
+  it.each(['NEW', 'DRAFT', 'APPROVED'])(
+    'lets only the documents change before development: %s',
+    async (value) => {
+      const answers: unknown[] = [];
+      const manager = await open(async function* (options) {
+        answers.push(await write(options, inTask('run.js'), 'code'));
+        void ask(options, 'Bash', { command: 'make' }, 'command');
+        await write(options, inTask('task-definition.md'), 'document');
+        yield done;
+      });
+      const id = await manager.start(shop, 'Go', status(value));
+      await vi.waitFor(() => expect(manager.get(id).requests).toHaveLength(2));
+      expect(answers).toMatchObject([{ behavior: 'deny' }]);
+      const [command, document] = manager.get(id).requests;
+      expect(command?.reason).toContain('isn’t in development');
+      expect(document?.reason).toBeUndefined();
+      await manager.stopAll();
+    },
+  );
+
+  it.each(['ACTIVE', 'DEPRECATED'])('lets no file change while it’s %s', async (value) => {
+    const answers: unknown[] = [];
+    const manager = await open(async function* (options) {
+      answers.push(await write(options, inTask('run.js'), 'code'));
+      answers.push(await write(options, inTask('task-definition.md'), 'document'));
+      yield done;
+    });
+    await manager.start(shop, 'Go', status(value));
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    expect(answers).toMatchObject([{ behavior: 'deny' }, { behavior: 'deny' }]);
+    await manager.stopAll();
+  });
+
+  it('follows a status that changes during the turn', async () => {
+    await catalog('ACTIVE');
+    const answers: unknown[] = [];
+    const manager = await open(async function* (options) {
+      answers.push(await write(options, definition, 'too-early'));
+      await catalog('DRAFT');
+      answers.push(await write(options, definition, 'document'));
+      await writeFile(definition, changed);
+      await catalog('IN_DEVELOPMENT');
+      answers.push(await write(options, inTask('run.js'), 'code'));
+      yield done;
+    });
+    const id = await manager.start(shop, 'Go', status('ACTIVE'));
+    for (const request of ['request-document', 'request-code']) {
+      await vi.waitFor(() => expect(manager.get(id).requests[0]?.id).toBe(request));
+      manager.answer(id, request, true);
+    }
+    await vi.waitFor(() => expect(manager.get(id).status).toBe('idle'));
+    expect(answers).toMatchObject([
+      { behavior: 'deny' },
+      { behavior: 'allow' },
+      { behavior: 'allow' },
+    ]);
+    // Approving a draft's definition doesn't leave anything to approve again.
+    expect(await manager.sessionDefinitionChange(id)).toBeNull();
+  });
+
+  it('refuses direct changes of the catalog, and the framework’s scripts', async () => {
+    const answers: unknown[] = [];
+    const inBrain = (file: string) => path.join(shop.brainPath, file);
+    const manager = await open(async function* (options) {
+      answers.push(await write(options, inBrain('task-registry/task-catalog.yaml'), 'a'));
+      answers.push(await write(options, inBrain('Task-Registry/Task-Catalog.yaml'), 'b'));
+      for (const script of ['register-task.js p.json', 'deploy-task.js x']) {
+        const command = `cd scripts && node "${inBrain('scripts')}"/${script}`;
+        answers.push(await ask(options, 'Bash', { command }));
+      }
+      await ask(options, 'Bash', { command: 'sed -i s/a/b/ task-catalog.yaml' }, 'sed');
+      yield done;
+    });
+    const id = await manager.start(shop, 'Go', { ...turn, task });
+    await vi.waitFor(() => expect(manager.get(id).requests).toHaveLength(1));
+    expect(manager.get(id).requests[0]?.reason).toContain('names the task catalog');
+    expect(answers).toHaveLength(4);
+    for (const answer of answers) expect(answer).toMatchObject({ behavior: 'deny' });
+    await manager.stopAll();
+  });
+
+  /** Calls one of the app's own tools the way Claude Code does. */
+  const callTool = async (options: Options, name: string, args: object) => {
+    const server = options.mcpServers?.['gaf-console'] as unknown as {
+      instance: {
+        _registeredTools: Record<string, { handler: (args: object) => Promise<unknown> }>;
+      };
+    };
+    return server.instance._registeredTools[name]?.handler(args);
+  };
+  const statusTool = 'mcp__gaf-console__set_task_status';
+
+  it('changes the status only after the user allows exactly that change', async () => {
+    const results: unknown[] = [];
+    const manager = await open(async function* (options) {
+      const validated = { status: 'VALIDATED' };
+      results.push(await callTool(options, 'set_task_status', validated));
+      await ask(options, statusTool, validated);
+      results.push(await callTool(options, 'set_task_status', { status: 'DRAFT' }));
+      results.push(await callTool(options, 'set_task_status', validated));
+      // Each permission is for one change.
+      results.push(await callTool(options, 'set_task_status', validated));
+      yield done;
+    });
+    const id = await manager.start(shop, 'Go', { ...turn, task });
+    await vi.waitFor(() => expect(manager.get(id).requests).toHaveLength(1));
+    expect(manager.get(id).requests[0]).toMatchObject({
+      summary: 'Claude wants to change it',
+      reason: 'Effect',
+    });
+    expect(taskActions.run).not.toHaveBeenCalled();
+    manager.answer(id, 'request-tool-1', true);
+    await vi.waitFor(() => expect(manager.get(id).status).toBe('idle'));
+    expect(results).toMatchObject([
+      { isError: true },
+      { isError: true },
+      { content: [{ text: 'Updated' }] },
+      { isError: true },
+    ]);
+    expect(taskActions.run).toHaveBeenCalledOnce();
+    expect(taskActions.run).toHaveBeenCalledWith(
+      { sessionId: id, ...shop, task: { id: 'renamer', name: 'Renamer' } },
+      { kind: 'status', status: 'VALIDATED' },
+    );
+  });
+
+  it('doesn’t ask for a status that isn’t possible, and never offers a deploy', async () => {
+    const answers: unknown[] = [];
+    taskActions.preview.mockRejectedValue(new Error('Validate the task first.'));
+    const manager = await open(async function* (options) {
+      answers.push(await ask(options, statusTool, { status: 'VALIDATED' }));
+      void ask(options, statusTool, { status: 'ACTIVE' }, 'deploy');
+      answers.push(await ask(options, 'mcp__gaf-console__save_validation_report', { checks: [] }));
+      yield done;
+    });
+    const id = await manager.start(shop, 'Go', { ...turn, task });
+    await vi.waitFor(() => expect(manager.get(id).status).toBe('idle'));
+    expect(answers).toMatchObject([
+      { behavior: 'deny', message: 'Validate the task first.' },
+      { behavior: 'allow' },
+    ]);
+    expect(taskActions.preview).toHaveBeenCalledOnce();
+    expect(taskActions.run).not.toHaveBeenCalled();
   });
 
   it.each([true, false])('never lets production code change (locked: %s)', async (locked) => {

@@ -292,7 +292,9 @@ test('changes tasks with the framework scripts, only in developer mode', async (
       const calls = [
         gaf.listActions(),
         gaf.registerTask({} as Parameters<GafApi['registerTask']>[0]),
-        gaf.advanceTask('customer-feedback-digest', 'APPROVED'),
+        gaf.advanceTask('customer-feedback-digest', 'IN_DEVELOPMENT'),
+        gaf.createTask({ id: 'new', name: 'New', request: 'Text' }),
+        gaf.getValidation('customer-feedback-digest'),
         gaf.publishLibrary('utils', 'csv-summary', 'patch'),
       ];
       const results = await Promise.allSettled<unknown>(calls);
@@ -300,7 +302,7 @@ test('changes tasks with the framework scripts, only in developer mode', async (
     },
     { name: 'Sample', brainPath, libraryPath: path.join(root, 'gaf-automations-library') },
   );
-  expect(refusals).toHaveLength(4);
+  expect(refusals).toHaveLength(6);
   for (const refusal of refusals) expect(refusal).toContain('only available in developer mode');
   expect(await catalog()).toBe(original);
 
@@ -321,35 +323,48 @@ test('changes tasks with the framework scripts, only in developer mode', async (
 
   page = await app.firstWindow();
   await page.getByRole('button', { name: 'Customer Feedback Digest' }).click();
-  await page.getByRole('button', { name: 'Approve' }).click();
+  const approve = page.getByRole('button', { name: 'Approve and start development' });
+  await expect(page.getByText('Still missing: Output format.')).toBeVisible();
+  await expect(approve).toBeDisabled();
+  const library = path.join(root, 'gaf-automations-library');
+  const definition = path.join(library, 'Test/customer-feedback-digest/task-definition.md');
+  const text = await readFile(definition, 'utf8');
+  await writeFile(definition, text.replace('TODO: agree the digest format', 'One text file'));
+  await approve.click();
   await expect.poll(details).toHaveLength(1);
   expect((await details())[0]).toContain('node scripts/register-task.js payload.json');
   expect((await details())[0]).toContain('"status": "APPROVED"');
+  expect((await details())[0]).toContain('"status": "IN_DEVELOPMENT"');
   expect(await catalog()).toBe(original);
 
   await app.evaluate(() => void Object.assign(globalThis, { answer: 0 }));
-  await page.getByRole('button', { name: 'Approve' }).click();
-  await expect(page.getByText('Done: Approve Customer Feedback Digest')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start development' })).toBeEnabled();
+  await approve.click();
+  await expect(
+    page.getByText('Done: Approve and start development of Customer Feedback Digest'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Validate with Claude' })).toBeEnabled();
   await expect(page.getByRole('region', { name: 'Problems' })).toBeHidden();
 
+  // A task without a report can't be deployed, even if the page asks for it.
   await page.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.getByRole('button', { name: 'Weekly Returns Report' }).click();
-  await page.getByRole('button', { name: 'Deploy' }).click();
-  await expect(page.getByRole('button', { name: 'Deprecate' })).toBeEnabled();
-  await access(path.join(root, 'gaf-automations-library/Production/weekly-returns-report/run.js'));
+  await expect(page.getByRole('button', { name: 'Validate with Claude' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Deploy' })).toBeHidden();
+  const refusal = await page.evaluate(() =>
+    (window as unknown as { gaf: GafApi }).gaf
+      .advanceTask('weekly-returns-report', 'ACTIVE')
+      .catch(String),
+  );
+  expect(refusal).toContain('Validate the task with Claude first.');
 
+  // An update goes through the whole process, while production stays as it is.
   await page.getByRole('button', { name: 'Tasks', exact: true }).click();
-  await page.getByRole('button', { name: 'Register a task' }).click();
-  await page.getByRole('textbox', { name: 'Name' }).fill('Stock Count');
-  await page.getByRole('button', { name: 'Register', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('The owner is missing.');
-  await page.getByLabel('Task ID').fill('stock-count');
-  await page.getByLabel('Owner').fill('Warehouse');
-  await page.getByLabel('Goal').fill('Count items');
-  await page.getByLabel('Success measure').fill('No differences');
-  await page.getByRole('button', { name: 'Register', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Stock Count' })).toBeVisible();
+  await page.getByRole('button', { name: 'Daily Sales Summary' }).click();
+  await page.getByRole('button', { name: 'Start an update' }).click();
+  await expect(page.getByRole('heading', { name: 'Update: Draft' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'In production: version 1.0.0' })).toBeVisible();
+  await expect(approve).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Run now' })).toBeEnabled();
 
   await page.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.getByRole('button', { name: 'Low Stock Alert' }).click();
@@ -357,7 +372,7 @@ test('changes tasks with the framework scripts, only in developer mode', async (
   await expect(page.getByText('Published: 1.0.0')).toBeVisible();
 
   await page.getByRole('button', { name: 'Changes' }).click();
-  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(4);
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(3);
 });
 
 // The stand-in is a script, which Windows can't start as a program.
@@ -427,8 +442,11 @@ test('asks before Claude changes anything', async () => {
   await expect(approval).toContainText('Added:   3. COPY');
   await expect(panel.getByText('I couldn’t write it. Skills: 10')).toBeVisible();
   await expect(access(note)).rejects.toThrow();
-  await page.getByRole('button', { name: 'Mark as validated' }).click();
-  await expect(page.getByText('The task’s definition changed. Approve it first')).toBeVisible();
+  await expect(
+    page.evaluate(() =>
+      (window as unknown as { gaf: GafApi }).gaf.advanceTask('invoice-file-renamer', 'VALIDATED'),
+    ),
+  ).rejects.toThrow('The task’s definition changed. Approve it first');
   await approval.getByRole('button', { name: 'Approve and continue' }).click();
   await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(panel.getByText('I continued and wrote it. Skills: 10')).toBeVisible();
@@ -450,8 +468,56 @@ test('asks before Claude changes anything', async () => {
   await expect(page.getByText('Production refused: EPERM')).toBeVisible();
   expect(await readFile(code, 'utf8')).toBe(original);
 
-  // Quitting asks first while Claude is waiting. Stopping never allows the request.
+  // Claude's own tools: a report, a status that the user allows, and then the user's deploy.
   await rm(note);
+  await cp(
+    path.resolve(import.meta.dirname, '../../../packages/core/node_modules/yaml'),
+    path.join(root, 'gaf-core-knowledge/scripts/node_modules/yaml'),
+    { recursive: true, dereference: true },
+  );
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await page.getByRole('button', { name: 'Invoice File Renamer' }).click();
+  await page.getByRole('button', { name: 'Validate with Claude' }).click();
+  const change = page.getByRole('region', {
+    name: 'Claude wants to change the status to “Validated”',
+  });
+  await expect(change).toContainText('Passed: Secrets');
+  await expect(change).toContainText('The code changed after the last run in Test.');
+  await change.getByRole('button', { name: 'Allow once' }).click();
+  await expect(page.getByRole('button', { name: 'Deploy' })).toBeEnabled();
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = () => Promise.resolve({ response: 0, checkboxChecked: false });
+  });
+  await page.getByRole('button', { name: 'Deploy' }).click();
+  await expect(page.getByRole('heading', { name: 'In production: version 1.0.0' })).toBeVisible();
+  await access(path.join(libraryPath, 'Production/invoice-file-renamer/run.js'));
+
+  // A new task starts a session of its own.
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await page.getByRole('button', { name: 'New task' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Stock Count');
+  await page.getByLabel('What the task owner told you').fill('Create the draft, please.');
+  await page.getByRole('button', { name: 'Create with Claude' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
+  await page
+    .getByRole('region', { name: 'Claude wants to register Stock Count as a draft' })
+    .getByRole('button', { name: 'Allow once' })
+    .click();
+  await page.getByRole('button', { name: 'Task: Stock Count' }).click();
+  await expect(page.getByText(/Still missing: Owner/)).toBeVisible();
+  await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+  await page.getByRole('button', { name: 'All sessions' }).click();
+  await page.getByRole('button', { name: /Write a note/ }).click();
+
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = ((options: Electron.MessageBoxOptions) => {
+      (globalThis as unknown as { questions: string[] }).questions.push(options.message);
+      return Promise.resolve({ response: 1, checkboxChecked: false });
+    }) as typeof dialog.showMessageBox;
+  });
+
+  // Quitting asks first while Claude is waiting. Stopping never allows the request.
   await page.getByLabel('Reply').fill('Once more');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByRole('button', { name: 'Allow once' })).toBeVisible();

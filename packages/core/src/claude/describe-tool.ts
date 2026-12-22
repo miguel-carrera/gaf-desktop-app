@@ -28,8 +28,9 @@ export function isInside(file: string, folders: string[]): boolean {
 
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'NotebookEdit']);
 
-export const canChangeFiles = (tool: string): boolean =>
-  COMMAND_TOOLS.has(tool) || EDIT_TOOLS.has(tool);
+export const isCommand = (tool: string): boolean => COMMAND_TOOLS.has(tool);
+
+export const canChangeFiles = (tool: string): boolean => isCommand(tool) || EDIT_TOOLS.has(tool);
 
 /** The parts of a path inside the library, in lower case because most disks ignore case. */
 function libraryParts(file: string, library: string[]): string[] | undefined {
@@ -80,6 +81,22 @@ export function changesProduction(
   return /(^|[^\w=-])production(?![\w-])/i.test(text(input['command']));
 }
 
+/** True for a direct edit of the task catalog, which only the framework's scripts may change. */
+export function changesCatalog(tool: string, input: Input, { brain }: WorkspaceFolders): boolean {
+  const file = fileOf(input);
+  if (!file || !EDIT_TOOLS.has(tool)) return false;
+  // Most disks ignore case.
+  return isInside(
+    file.toLowerCase(),
+    brain.map((folder) => path.join(folder, 'task-registry').toLowerCase()),
+  );
+}
+
+/** True for a command that starts a script which the app runs itself, after its own checks. */
+export const runsFrameworkScript = (tool: string, input: Input): boolean =>
+  COMMAND_TOOLS.has(tool) &&
+  /\bnode\b[^|;&\n]*\b(register-task|deploy-task|publish-library)\b/.test(text(input['command']));
+
 /** What the user should know about the place that Claude wants to change, if it's unusual. */
 export function placeWarning(
   tool: string,
@@ -89,6 +106,9 @@ export function placeWarning(
   taskId: string | undefined,
 ): string | undefined {
   const file = fileOf(input) ?? blockedPath;
+  if (COMMAND_TOOLS.has(tool) && text(input['command']).includes('task-catalog')) {
+    return 'This command names the task catalog. It should only be changed with the framework’s scripts.';
+  }
   if (!file || !canChangeFiles(tool)) return undefined;
   if (isInside(file, folders.brain)) {
     return 'This is core knowledge. It should only be changed with the buttons in this app.';

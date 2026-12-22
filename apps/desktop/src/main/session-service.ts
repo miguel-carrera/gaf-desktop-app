@@ -1,11 +1,18 @@
 import {
+  BaseActions,
   claudeEnvironment,
   findClaude,
   type SessionManager,
   type TaskContext,
   type TurnOptions,
 } from '@gaf/console-core';
-import type { ClaudeInfo, SessionList, SessionSummary } from '@gaf/console-core/ipc';
+import type {
+  ClaudeInfo,
+  NewTask,
+  SessionList,
+  SessionSummary,
+  SessionTask,
+} from '@gaf/console-core/ipc';
 import { BrowserWindow, dialog, Notification } from 'electron';
 import type { WorkspaceService } from './workspace-service';
 
@@ -52,6 +59,16 @@ export class SessionService {
     return this.manager.start(active, message, await this.#prepare(taskId));
   }
 
+  /** Lets Claude create a task from any text about it, such as a message from its owner. */
+  async createTask(input: NewTask): Promise<string> {
+    const { active, adapter } = this.workspaces;
+    const request = input.request.trim();
+    if (!request) throw new Error('Paste what you know about the task.');
+    const task = await new BaseActions(active, adapter).checkNewTask(input);
+    const message = `Create the task ${task.name} (${task.id}) from this text:\n\n${request}`;
+    return this.manager.start(active, message, await this.#prepare(task.id, task));
+  }
+
   async send(id: string, message: string): Promise<void> {
     await this.manager.send(id, message, await this.#prepareFor(id));
   }
@@ -76,18 +93,21 @@ export class SessionService {
     if (!this.list().sessions.some((session) => session.id === id)) {
       throw new Error('This session belongs to another workspace. Open that workspace first.');
     }
-    return this.#prepare(this.manager.taskOf(id)?.id);
+    const task = this.manager.taskOf(id);
+    return this.#prepare(task?.id, task);
   }
 
-  async #findTask(taskId: string): Promise<TaskContext> {
+  /** `newTask` is the task of a session that may not have created its files yet. */
+  async #findTask(taskId: string, newTask?: SessionTask): Promise<TaskContext> {
     const { tasks } = await this.workspaces.adapter.listTasks();
     const task = tasks.find(({ id }) => id === taskId);
+    if (!task && newTask) return { ...newTask, status: 'NEW' };
     if (!task) throw new Error(`Task not found: ${taskId}`);
     return { id: task.id, name: task.name, status: task.status };
   }
 
-  async #prepare(taskId: string | undefined): Promise<TurnOptions> {
-    const task = taskId === undefined ? undefined : await this.#findTask(taskId);
+  async #prepare(taskId?: string, newTask?: SessionTask): Promise<TurnOptions> {
+    const task = taskId === undefined ? undefined : await this.#findTask(taskId, newTask);
     const claude = await this.findClaude();
     if (!claude.path || !claude.supported) {
       throw new Error(claude.problem ?? 'Claude Code is not installed, or it could not be found.');

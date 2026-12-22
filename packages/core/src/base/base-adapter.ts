@@ -20,7 +20,8 @@ import type { ConsoleRun } from '../runs/run-manager';
 import { CATALOG_FILE, parseCatalog, type CatalogEntry } from './catalog';
 import { errorMessage, isFile, isFolder, listFilesBelow, listFolder, readText } from './files';
 import { findUnpublished, isPublished, listLibraries } from './libraries';
-import { findNextStep, supportsValidated } from './lifecycle';
+import { findMissingParts, fullVersion } from './definition';
+import { findNextSteps, supportsValidated } from './lifecycle';
 import { parseManifest, parseTaskDefinition, type TaskDefinition } from './task-files';
 import { readRegistry } from './registry';
 import { findLogFolders, RunLogReader } from './runs';
@@ -51,18 +52,22 @@ export class BaseAdapter implements TierAdapter {
   readonly #logs: RunLogReader;
   readonly #now: () => number;
   readonly #consoleRuns: () => ConsoleRun[];
+  readonly #productionOnly: boolean;
 
   constructor(
     workspace: Pick<Workspace, 'brainPath' | 'libraryPath'>,
     now: () => number = Date.now,
     /** Runs that the app started in this library. */
     consoleRuns: () => ConsoleRun[] = () => [],
+    /** Describes a task that is being updated as it is in production, for users who only run it. */
+    productionOnly = false,
   ) {
     this.#brain = workspace.brainPath;
     this.#library = workspace.libraryPath;
     this.#logs = new RunLogReader(workspace.libraryPath);
     this.#now = now;
     this.#consoleRuns = consoleRuns;
+    this.#productionOnly = productionOnly;
   }
 
   async listTasks(): Promise<TaskList> {
@@ -79,9 +84,10 @@ export class BaseAdapter implements TierAdapter {
       runsByTask.get(`${environment}/${id}`) ?? [];
 
     const tasks = await Promise.all([
-      ...[...catalog.entries].map(([id, entry]) =>
-        this.#readCatalogTask(id, entry, runsOf(id, entry.environment)),
-      ),
+      ...[...catalog.entries].map(async ([id, original]) => {
+        const entry = this.#productionOnly ? await this.#asInProduction(id, original) : original;
+        return this.#readCatalogTask(id, entry, runsOf(id, entry.environment));
+      }),
       ...uncataloged.map(({ id, environment }) =>
         this.#readUncatalogedTask(id, environment, runsOf(id, environment)),
       ),
@@ -103,22 +109,29 @@ export class BaseAdapter implements TierAdapter {
       files,
       runnableIn,
       validatedIsSupported,
+      hasTestCopy,
     ] = await Promise.all([
       this.#readTaskFolder(folder, task.location),
       readText(path.join(folder, 'automation-doc.md')),
       listFilesBelow(folder),
       this.#findRunnable(task),
       supportsValidated(this.#brain),
+      isFolder(path.join(this.#library, 'Test', task.id)),
     ]);
     const unpublishedLibraries = await findUnpublished(this.#library, manifest);
-    const nextStep = findNextStep(task, unpublishedLibraries, validatedIsSupported);
+    const steps = findNextSteps(task, {
+      missingParts: findMissingParts(definitionText ?? ''),
+      unpublishedLibraries,
+      validatedIsSupported,
+      hasTestCopy,
+    });
     return {
       ...task,
       folder,
       files,
       runnableIn,
       unpublishedLibraries,
-      ...(nextStep && { nextStep }),
+      ...steps,
       ...(definitionText !== undefined && { definition: definitionText }),
       ...(automationDoc !== undefined && { automationDoc }),
       ...(manifestText !== undefined && { manifestText }),
@@ -128,8 +141,10 @@ export class BaseAdapter implements TierAdapter {
 
   async getRunFolder(task: TaskSummary, environment: Environment): Promise<string> {
     if (task.status === 'DEPRECATED') throw new Error('This task is deprecated.');
+    // While a deployed task is updated, the catalog can call its copy in Test "production".
+    const other = ENVIRONMENT_FOLDERS[environment === 'test' ? 'production' : 'test'];
     const location =
-      task.environment === environment
+      task.environment === environment && !task.location.startsWith(`${other}/`)
         ? task.location
         : `${ENVIRONMENT_FOLDERS[environment]}/${task.id}`;
     const folder = resolveInside(this.#library, location);
@@ -187,6 +202,39 @@ export class BaseAdapter implements TierAdapter {
     return found.flat();
   }
 
+  /** The version in production, if there is one. */
+  async #readProduction(id: string) {
+    const folder = resolveInside(this.#library, `Production/${id}`);
+    if (!folder || !(await isFolder(folder))) return undefined;
+    const content = await readText(path.join(folder, 'task-definition.md')).catch(() => undefined);
+    return parseTaskDefinition(content ?? '');
+  }
+
+  async #productionOf(id: string): Promise<Pick<TaskSummary, 'production'>> {
+    const definition = await this.#readProduction(id);
+    const version = definition?.fields.get('VERSION');
+    return definition ? { production: { ...(version && { version: fullVersion(version) }) } } : {};
+  }
+
+  async #asInProduction(id: string, entry: CatalogEntry): Promise<CatalogEntry> {
+    if (entry.status === 'ACTIVE' || entry.status === 'DEPRECATED') return entry;
+    const definition = await this.#readProduction(id);
+    if (!definition) return entry;
+    const field = (key: string, fallback: string) => definition.fields.get(key) ?? fallback;
+    return {
+      ...entry,
+      name: definition.name ?? entry.name,
+      version: fullVersion(field('VERSION', entry.version)),
+      status: 'ACTIVE',
+      environment: 'production',
+      location: `Production/${id}`,
+      owner: field('OWNER', entry.owner),
+      trigger: field('TRIGGER', entry.trigger),
+      business_goal: field('BUSINESS_GOAL', entry.business_goal),
+      success_metric: field('SUCCESS_METRIC', entry.success_metric),
+    };
+  }
+
   async #readCatalogTask(id: string, entry: CatalogEntry, runs: RunRecord[]): Promise<TaskSummary> {
     const issues: Issue[] = [];
     if (!LIFECYCLE_STATUSES.has(entry.status)) {
@@ -233,6 +281,7 @@ export class BaseAdapter implements TierAdapter {
       ...(entry.registered_at && { registeredAt: entry.registered_at }),
       location: entry.location,
       inCatalog: true,
+      ...(await this.#productionOf(id)),
       ...summarizeRuns(runs),
       issues,
     };
@@ -260,6 +309,7 @@ export class BaseAdapter implements TierAdapter {
       successMetric: field('SUCCESS_METRIC'),
       location,
       inCatalog: false,
+      ...(await this.#productionOf(id)),
       ...summarizeRuns(runs),
       issues: [
         {

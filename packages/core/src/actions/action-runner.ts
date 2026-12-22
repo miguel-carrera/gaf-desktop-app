@@ -20,13 +20,24 @@ export interface PlannedAction {
   args: string[];
   /** Passed to the script in a temporary JSON file. */
   payload?: Record<string, unknown>;
+  /** Passed to a second call of the same script, if the first one succeeds. */
+  nextPayload?: Record<string, unknown>;
 }
 
-export const commandText = ({ script, args, payload }: PlannedAction): string =>
-  ['node', `scripts/${script}`, ...args, ...(payload ? [PAYLOAD_NAME] : [])].join(' ');
+export function commandText({ script, args, payload, nextPayload }: PlannedAction): string {
+  const command = ['node', `scripts/${script}`, ...args, ...(payload ? [PAYLOAD_NAME] : [])];
+  return Array<string>(nextPayload ? 2 : 1)
+    .fill(command.join(' '))
+    .join('\n');
+}
 
-export const payloadText = ({ payload }: PlannedAction): string | undefined =>
-  payload && JSON.stringify(payload, null, 2);
+/** The payload of each call, or nothing if the script doesn't take one. */
+export const payloadText = ({ payload, nextPayload }: PlannedAction): string | undefined =>
+  payload &&
+  [payload, nextPayload]
+    .filter((value) => value !== undefined)
+    .map((value) => JSON.stringify(value, null, 2))
+    .join('\n\n');
 
 /** Runs the workspace's own framework scripts, one at a time. */
 export class ActionRunner {
@@ -51,20 +62,28 @@ async function runScript(
   nodePath: string,
 ): Promise<ActionRecord> {
   const payload = payloadText(action);
+  const calls = action.nextPayload ? [action.payload, action.nextPayload] : [action.payload];
   const startedAt = new Date().toISOString();
   const folder = await mkdtemp(path.join(tmpdir(), 'gaf-action-'));
   try {
-    const args = [path.join(brainPath, 'scripts', action.script), ...action.args];
-    if (payload !== undefined) {
-      const file = path.join(folder, PAYLOAD_NAME);
-      await writeFile(file, payload);
-      args.push(file);
-    }
     const env = {
       ...childEnvironment(process.env, nodePath),
       AUTOMATIONS_LIBRARY_PATH: libraryPath,
     };
-    const { exitCode, output } = await collect(nodePath, args, brainPath, env);
+    const outputs: string[] = [];
+    let exitCode: number | undefined;
+    for (const data of calls) {
+      const args = [path.join(brainPath, 'scripts', action.script), ...action.args];
+      if (data) {
+        const file = path.join(folder, PAYLOAD_NAME);
+        await writeFile(file, JSON.stringify(data, null, 2));
+        args.push(file);
+      }
+      const result = await collect(nodePath, args, brainPath, env);
+      outputs.push(result.output);
+      exitCode = result.exitCode;
+      if (exitCode !== 0) break;
+    }
     return {
       id: randomUUID(),
       title: action.title,
@@ -72,7 +91,7 @@ async function runScript(
       command: commandText(action),
       ...(payload !== undefined && { payload }),
       ...(exitCode !== undefined && { exitCode }),
-      output: explain(output, brainPath),
+      output: explain(outputs.join('\n\n'), brainPath),
       succeeded: exitCode === 0,
     };
   } finally {

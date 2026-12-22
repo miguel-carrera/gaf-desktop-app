@@ -1,5 +1,5 @@
-import { IssueList, QueryView } from '@/components/common';
-import { LIFECYCLE, valueLabel } from '@/lib/format';
+import { isBeingUpdated, IssueList, QueryView } from '@/components/common';
+import { LIFECYCLE, statusLabel } from '@/lib/format';
 import { useTasks } from '@/queries';
 
 export function LifecycleScreen({
@@ -28,11 +28,11 @@ export function LifecycleScreen({
                 return (
                   <section
                     key={status}
-                    aria-label={valueLabel(status)}
+                    aria-label={statusLabel(status)}
                     className="bg-muted/60 min-h-28 rounded-lg p-3"
                   >
                     <h2 className="text-sm font-medium">
-                      {valueLabel(status)}{' '}
+                      {statusLabel(status)}{' '}
                       <span className="text-muted-foreground font-normal">{column.length}</span>
                     </h2>
                     <ul className="mt-2 space-y-2">
@@ -47,6 +47,11 @@ export function LifecycleScreen({
                             <span className="text-muted-foreground block text-xs">
                               {task.owner}
                             </span>
+                            {isBeingUpdated(task) && (
+                              <span className="text-production block text-xs">
+                                Update of version {task.production?.version} in production
+                              </span>
+                            )}
                             <IssueList issues={task.issues} />
                           </button>
                         </li>

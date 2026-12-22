@@ -105,7 +105,7 @@ const LIMIT_LABELS: Record<PlanLimit['period'], string> = {
 };
 
 /** Shows which Claude Code the sessions use and who pays, or how to set it up. */
-function ClaudeSetup({ claude, limits }: { claude: ClaudeInfo; limits: PlanLimit[] }) {
+export function ClaudeSetup({ claude, limits }: { claude: ClaudeInfo; limits: PlanLimit[] }) {
   const query = useClaude();
   const choose = useChooseClaude();
   const isWindows = useAppInfo().data?.platform === 'win32';
@@ -224,7 +224,8 @@ function Composer({
   );
 }
 
-function requestTitle({ tool, isCommand }: PermissionRequest): string {
+function requestTitle({ tool, isCommand, summary }: PermissionRequest): string {
+  if (summary) return summary;
   if (isCommand) return 'Claude wants to run a command';
   if (tool === 'Write') return 'Claude wants to write a file';
   if (tool === 'Edit' || tool === 'NotebookEdit') return 'Claude wants to change a file';
@@ -244,7 +245,7 @@ function Permission({ sessionId, request }: { sessionId: string; request: Permis
         <TriangleAlert aria-hidden className="text-warning size-4" />
         {title}
       </h2>
-      {request.reason && <p className="text-warning">{request.reason}</p>}
+      {request.reason && <p className="text-warning whitespace-pre-line">{request.reason}</p>}
       {request.file && <p className="font-mono text-xs break-all">{request.file}</p>}
       {request.details.map(({ label, text }) => (
         <div key={label} className="space-y-1">

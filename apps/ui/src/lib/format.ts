@@ -38,6 +38,10 @@ export function valueLabel(value: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** A deployed task is ACTIVE in the framework. */
+export const statusLabel = (status: string): string =>
+  status === 'ACTIVE' ? 'In production' : valueLabel(status);
+
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 
 export function timeAgo(iso: string, now: number): string {

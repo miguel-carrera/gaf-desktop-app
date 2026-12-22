@@ -1,4 +1,4 @@
-import type { Environment, Issue, RunStatus } from '@gaf/console-core/ipc';
+import type { Environment, Issue, RunStatus, TaskSummary } from '@gaf/console-core/ipc';
 import {
   Check,
   ChevronRight,
@@ -35,10 +35,38 @@ export function RunStatusLabel({ status }: { status: RunStatus }) {
   );
 }
 
-export function LifecycleBadge({ status }: { status: string }) {
+function Badge({ children, isProduction }: { children: ReactNode; isProduction?: boolean }) {
   return (
-    <span className="bg-secondary rounded-md px-2 py-0.5 text-xs font-normal whitespace-nowrap">
-      {valueLabel(status)}
+    <span
+      className={cn(
+        'inline-block rounded-md px-2 py-0.5 text-xs font-normal',
+        isProduction ? 'bg-production/10 text-production font-medium' : 'bg-secondary',
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** True while the copy in Test is ahead of a version that people use in production. */
+export const isBeingUpdated = ({ production, status }: TaskSummary): boolean =>
+  production !== undefined && status !== 'ACTIVE' && status !== 'DEPRECATED';
+
+/** Where a task is. A deployed task that is being updated has two answers: one per version. */
+export function TaskStatus({ task }: { task: TaskSummary }) {
+  const isUpdate = isBeingUpdated(task);
+  const version = task.production?.version ?? (task.status === 'ACTIVE' ? task.version : '');
+  return (
+    <span className="flex flex-wrap gap-1">
+      {(isUpdate || task.status === 'ACTIVE') && (
+        <Badge isProduction>In production{version && `: version ${version}`}</Badge>
+      )}
+      {task.status !== 'ACTIVE' && (
+        <Badge>
+          {isUpdate && 'Update: '}
+          {valueLabel(task.status)}
+        </Badge>
+      )}
     </span>
   );
 }

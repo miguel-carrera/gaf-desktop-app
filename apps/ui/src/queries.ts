@@ -67,6 +67,14 @@ export const useSessions = (workspaceId: string) =>
 export const useSession = (id: string) =>
   useQuery({ queryKey: ['sessions', 'detail', id], queryFn: () => window.gaf.getSession(id) });
 
+/** Under the "tasks" key, because it changes with the task's files and runs. */
+export const useValidation = (workspaceId: string, taskId: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['tasks', workspaceId, taskId, 'validation'],
+    queryFn: () => window.gaf.getValidation(taskId),
+    enabled,
+  });
+
 export const useDefinitionChange = (sessionId: string) =>
   useQuery({
     queryKey: ['sessions', 'definition', sessionId],

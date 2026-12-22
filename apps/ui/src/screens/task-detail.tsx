@@ -4,6 +4,7 @@ import type {
   NextStep,
   TaskDetail,
   TaskSummary,
+  ValidationState,
 } from '@gaf/console-core/ipc';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowLeft, MessageSquare, Play } from 'lucide-react';
@@ -14,17 +15,18 @@ import {
   EnvironmentLabel,
   Facts,
   IssueList,
-  LifecycleBadge,
   QueryView,
   RunStatusLabel,
+  TaskStatus,
 } from '@/components/common';
 import { Markdown } from '@/components/markdown';
 import { RunList } from '@/components/run-list';
 import { SessionList, SessionStarter, SessionView, type Suggestion } from '@/components/sessions';
 import { Button } from '@/components/ui/button';
+import { ValidationReport } from '@/components/validation';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { errorText, fullTime, successRate, valueLabel } from '@/lib/format';
-import { useAction, useLibraries, useRuns, useSessions, useTask } from '@/queries';
+import { useAction, useLibraries, useRuns, useSessions, useTask, useValidation } from '@/queries';
 
 /** The catalog can hold a time, a plain date, or other text. Only a time needs formatting. */
 const registrationDate = (value: string) =>
@@ -94,6 +96,8 @@ function Overview({ task, isDeveloper }: { task: TaskDetail; isDeveloper: boolea
   );
 }
 
+const isBeforeApproval = ({ status }: TaskDetail) => status === 'DRAFT' || status === 'APPROVED';
+
 function Documentation({ task }: { task: TaskDetail }) {
   const documents = [
     { id: 'guide', label: 'Guide', content: task.automationDoc },
@@ -101,9 +105,11 @@ function Documentation({ task }: { task: TaskDetail }) {
     { id: 'manifest', label: 'Manifest', content: task.manifestText },
   ].filter(({ content }) => content !== undefined);
   if (documents.length === 0) return <Empty>This task has no documents.</Empty>;
+  // Before development, the definition is what the user has to read and approve.
+  const first = isBeforeApproval(task) && task.definition ? 'definition' : documents[0]?.id;
 
   return (
-    <Tabs defaultValue={documents[0]?.id}>
+    <Tabs defaultValue={first}>
       <TabsList aria-label="Documents" className="border-b-0">
         {documents.map(({ id, label }) => (
           <TabsTrigger key={id} value={id}>
@@ -207,31 +213,60 @@ function RunButtons({
 }
 
 const STEPS: Record<NextStep['status'], { text: string; action: string }> = {
-  APPROVED: { text: 'Approve the requirements', action: 'Approve' },
-  IN_DEVELOPMENT: { text: 'Start development', action: 'Start development' },
-  VALIDATED: { text: 'Mark the task as validated, after testing it', action: 'Mark as validated' },
+  DRAFT: { text: 'Start an update when the task needs a change', action: 'Start an update' },
+  IN_DEVELOPMENT: {
+    text: 'Read the definition, then approve it',
+    action: 'Approve and start development',
+  },
+  VALIDATED: { text: 'Read the report, then confirm it', action: 'Mark as validated' },
   ACTIVE: { text: 'Deploy the task to production', action: 'Deploy' },
   DEPRECATED: { text: 'Retire the task when it’s no longer needed', action: 'Deprecate' },
 };
+
+const VALIDATION_TEXTS: Partial<Record<ValidationState['stage'], string>> = {
+  none: 'Validate the task when it’s built',
+  failed: 'Fix the problems in the report, then validate again',
+  outdated: 'The task changed after it was validated, so validate it again',
+};
+
+const VALIDATION_MESSAGE =
+  'Validate this task. Go through the Phase 3 checklist, and show me the result and the proof of ' +
+  'each check. If everything passes, ask me to mark the task as validated.';
 
 /** Moves the task along its lifecycle. Only for developers. */
 function Lifecycle({
   task,
   workspaceId,
   onRegister,
+  onReadDefinition,
+  onShowSession,
 }: {
   task: TaskDetail;
   workspaceId: string;
   onRegister: () => void;
+  onReadDefinition: () => void;
+  onShowSession: (sessionId: string) => void;
 }) {
-  const { nextStep, unpublishedLibraries } = task;
+  const { nextStep, otherStep, unpublishedLibraries, status } = task;
   const libraries = useLibraries(workspaceId);
-  const advance = useAction((status: string) => window.gaf.advanceTask(task.id, status));
+  const advance = useAction((target: string) => window.gaf.advanceTask(task.id, target));
+  const validate = useMutation({
+    mutationFn: () => window.gaf.startSession(VALIDATION_MESSAGE, task.id),
+    onSuccess: onShowSession,
+  });
+  const needsValidation =
+    nextStep !== undefined && (status === 'IN_DEVELOPMENT' || status === 'VALIDATED');
+  const validation = useValidation(workspaceId, task.id, needsValidation);
   const unpublished = libraries.data?.filter(({ category, name }) =>
     unpublishedLibraries.includes(`${category}/${name}`),
   );
   if (task.inCatalog && !nextStep && !advance.data) return null;
 
+  const stage = validation.data?.stage;
+  // A validated task can only be deployed with a report about its current files.
+  const step = status === 'VALIDATED' && stage !== 'confirmed' ? otherStep : nextStep;
+  const mustValidate = needsValidation && stage !== 'passed' && stage !== 'confirmed';
+  const isReady = !needsValidation || validation.data !== undefined;
   return (
     <section aria-label="Next step" className="space-y-3 rounded-lg border p-4 text-sm">
       {!task.inCatalog && (
@@ -242,22 +277,60 @@ function Lifecycle({
           </Button>
         </div>
       )}
-      {nextStep && (
+      {validation.error && (
+        <p role="alert" className="text-destructive">
+          {errorText(validation.error)}
+        </p>
+      )}
+      {step && isReady && (
         <div className="flex items-center gap-4">
           <div className="mr-auto space-y-1">
-            <p>Next step: {STEPS[nextStep.status].text}</p>
-            {nextStep.blockedBy && <p className="text-warning">{nextStep.blockedBy}</p>}
+            <p>
+              Next step:{' '}
+              {(mustValidate && stage && VALIDATION_TEXTS[stage]) || STEPS[step.status].text}
+            </p>
+            {step.blockedBy && <p className="text-warning">{step.blockedBy}</p>}
           </div>
-          <Button
-            variant="outline"
-            disabled={nextStep.blockedBy !== undefined || advance.isPending}
-            onClick={() => advance.mutate(nextStep.status)}
-          >
-            {STEPS[nextStep.status].action}
-          </Button>
+          {step.status === 'IN_DEVELOPMENT' && task.definition && (
+            <Button variant="ghost" onClick={onReadDefinition}>
+              Read the definition
+            </Button>
+          )}
+          {status === 'ACTIVE' && otherStep && (
+            <Button
+              variant="ghost"
+              disabled={otherStep.blockedBy !== undefined || advance.isPending}
+              onClick={() => advance.mutate(otherStep.status)}
+            >
+              {STEPS[otherStep.status].action}
+            </Button>
+          )}
+          {mustValidate ? (
+            <Button
+              variant="outline"
+              disabled={step.blockedBy !== undefined || validate.isPending}
+              onClick={() => validate.mutate()}
+            >
+              {stage === 'none' ? 'Validate with Claude' : 'Validate again'}
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              disabled={step.blockedBy !== undefined || advance.isPending}
+              onClick={() => advance.mutate(step.status)}
+            >
+              {STEPS[step.status].action}
+            </Button>
+          )}
         </div>
       )}
+      {validate.error && (
+        <p role="alert" className="text-destructive whitespace-pre-line">
+          {errorText(validate.error)}
+        </p>
+      )}
       <ActionOutcome action={advance} />
+      {needsValidation && validation.data && <ValidationReport validation={validation.data} />}
       {unpublished && unpublished.length > 0 && (
         <div className="space-y-3 border-t pt-3">
           <p className="font-medium">Shared libraries to publish</p>
@@ -278,19 +351,12 @@ function suggestionsFor({ status, lastRun }: TaskDetail): Suggestion[] {
   };
   switch (status) {
     case 'DRAFT':
+    case 'APPROVED':
       return [
         review,
         {
           label: 'Complete the definition',
           message: 'Help me complete the task’s definition. Ask me about anything that is missing.',
-        },
-      ];
-    case 'APPROVED':
-      return [
-        review,
-        {
-          label: 'Plan the work',
-          message: 'Make a plan for building this task. Don’t change anything yet.',
         },
       ];
     case 'IN_DEVELOPMENT': {
@@ -310,11 +376,6 @@ function suggestionsFor({ status, lastRun }: TaskDetail): Suggestion[] {
               },
             ]
           : []),
-        {
-          label: 'Run the validation checks',
-          message:
-            'Go through the Phase 3 validation checklist, and show me the result of each check.',
-        },
       ];
     }
     case 'VALIDATED':
@@ -324,14 +385,31 @@ function suggestionsFor({ status, lastRun }: TaskDetail): Suggestion[] {
           message: 'Is this task ready to deploy? Give me a GO or NO-GO with the reasons.',
         },
       ];
+    case 'ACTIVE':
+      return [
+        review,
+        {
+          label: 'Change the task',
+          message: 'I want to update this task. This is what should change: ',
+        },
+      ];
     default:
       return [review];
   }
 }
 
-function TaskSessions({ workspaceId, task }: { workspaceId: string; task: TaskDetail }) {
+function TaskSessions({
+  workspaceId,
+  task,
+  sessionId,
+  onOpenSession: setSessionId,
+}: {
+  workspaceId: string;
+  task: TaskDetail;
+  sessionId: string | undefined;
+  onOpenSession: (sessionId: string | undefined) => void;
+}) {
   const query = useSessions(workspaceId);
-  const [sessionId, setSessionId] = useState<string>();
   if (sessionId) {
     return <SessionView key={sessionId} id={sessionId} onBack={() => setSessionId(undefined)} />;
   }
@@ -379,6 +457,7 @@ export function TaskDetailScreen({
     setTab(value);
     if (value === 'sessions') setHasOpenedSessions(true);
   };
+  const [sessionId, setSessionId] = useState<string>();
   const isDeveloper = mode === 'developer';
   return (
     <div className="space-y-4">
@@ -391,7 +470,7 @@ export function TaskDetailScreen({
           <>
             <h1 className="flex items-center gap-3 text-xl font-semibold">
               {task.name}
-              <LifecycleBadge status={task.status} />
+              <TaskStatus task={task} />
             </h1>
             <RunButtons
               task={task}
@@ -413,6 +492,11 @@ export function TaskDetailScreen({
                 task={task}
                 workspaceId={workspaceId}
                 onRegister={() => onRegister(task)}
+                onReadDefinition={() => setTab('documentation')}
+                onShowSession={(id) => {
+                  setSessionId(id);
+                  showTab('sessions');
+                }}
               />
             )}
             {task.issues.length > 0 && (
@@ -444,7 +528,12 @@ export function TaskDetailScreen({
               {isDeveloper && hasOpenedSessions && (
                 // Kept while another tab is shown, so that an unsent message isn't lost.
                 <TabsContent value="sessions" forceMount className="data-[state=inactive]:hidden">
-                  <TaskSessions workspaceId={workspaceId} task={task} />
+                  <TaskSessions
+                    workspaceId={workspaceId}
+                    task={task}
+                    sessionId={sessionId}
+                    onOpenSession={setSessionId}
+                  />
                 </TabsContent>
               )}
             </Tabs>

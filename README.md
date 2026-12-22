@@ -2,7 +2,7 @@
 
 A desktop app for creating, governing, and monitoring automations built with the Gitarius Automation Framework (GAF).
 
-**Status:** early development, version 0.1.0. The app shows, runs, and governs tasks in a GAF workspace. Developers can also work on it with Claude Code. Guided steps for building automations come later.
+**Status:** early development, version 0.1.0. The app shows, runs, and governs tasks in a GAF workspace. Developers can also create, build, and validate tasks with Claude Code.
 
 The Console is a control plane over the existing GAF operations. Changes to the Brain go through the framework's operational scripts, and build work goes through the GAF skills. The Console never writes governed files directly.
 
@@ -69,7 +69,18 @@ The app runs a task with the user's own Node, in the task's folder. It keeps a r
 
 ## Changing tasks
 
-In developer mode, the app can register tasks, move them through their lifecycle, deploy them, and publish shared libraries. It does this only by running the workspace's own scripts in `gaf-core-knowledge/scripts`, and it shows each command for confirmation first. Every such change is recorded in `actions.jsonl` in the app's data folder.
+In developer mode, a task goes through these steps:
+
+1. **New task:** the user enters a name and pastes what the task owner wrote. Claude writes the definition as a draft, marks what is missing as `TODO`, and asks about it.
+2. **Approve and start development:** possible once the definition has an owner, complexity, goal, success measure, data source, required fields, trigger, steps, constraints ("none" is fine), and output. This sets `APPROVED` and then `IN_DEVELOPMENT`, and updates the catalog with the definition's values.
+3. **Validate with Claude:** Claude goes through the Phase 3 checklist and saves a report with its proof. The app adds how the last Test run went. The user reads both and confirms with **Mark as validated**.
+4. **Deploy:** possible only while the report is about the task's current files. After any other change, the app asks to validate again.
+
+**Start an update** takes the Test copy of a deployed task back to draft, and the same steps follow. Production keeps the old version until the deploy, and read-only users see no difference. The task's page shows both, such as "In production: version 1.0.0" and "Update: In development".
+
+Validation reports are in `validations.json` in the app's data folder, so they belong to one computer. A task that was validated elsewhere must be validated again before this app deploys it. The framework's scripts don't know about the reports: running them in a terminal skips this check.
+
+The app can also register a folder that isn't in the catalog, move tasks through their lifecycle, deploy them, and publish shared libraries. It does this only by running the workspace's own scripts in `gaf-core-knowledge/scripts`, and it shows each command for confirmation first. Every such change is recorded in `actions.jsonl` in the app's data folder.
 
 The scripts need their packages once per workspace: `npm install --prefix <core knowledge folder>/scripts`.
 
@@ -82,7 +93,9 @@ The scripts need their packages once per workspace: `npm install --prefix <core 
 In developer mode, users can work on a task with Claude: they open the task and select Work with Claude. The Sessions screen lists all sessions, and can also start one about the whole workspace. Sessions run the user's own [Claude Code](https://code.claude.com/docs), version 2.1.353 or later, with the user's own sign-in. The app never sees or stores credentials, and it shows whether sessions use a Claude plan or are billed to an API key.
 
 - Claude Code asks before it changes files, runs commands that aren't read-only, or reaches files outside the workspace. The app passes on every question and never answers one itself. An allowed command isn't confined to the workspace.
-- Once a task is past `DRAFT`, a change of its `task-definition.md` in a task's session must be approved in the app. Until then, the app refuses Claude's other changes, and the task can't move to its next lifecycle step. The app compares the file with the last approved text, so one allowed command that changes both the definition and the code is only noticed afterwards. Sessions about the whole workspace don't have this check.
+- Claude can only edit the task's documents until the user approves the definition, and no file of a deployed task until an update starts. Commands still need the user's permission, with a warning, because the app can't tell what a command will change.
+- Claude can ask to register the task, start an update, approve the definition, or mark the task as validated. The app checks the same rules as for its own buttons, shows what Claude wants, and runs the framework's script if the user allows it. Only the user can deploy or retire a task, or publish a library. The app refuses direct edits of the task catalog and commands that visibly start those scripts.
+- Once a task is in development, a change of its `task-definition.md` in a task's session must be approved in the app. Until then, the app refuses Claude's other changes, and the task can't move to its next lifecycle step. The app compares the file with the last approved text, so one allowed command that changes both the definition and the code is only noticed afterwards. Sessions about the whole workspace don't have this check.
 - The app warns when Claude wants to edit another task, a shared library, or core knowledge. It can't tell for every command.
 - Claude can never change the code in `Production`, and the user can't allow it: that code only changes through a deploy. On macOS, Claude Code runs under a system rule (`sandbox-exec`) that also covers every program it starts. Windows has no such rule. There, the app refuses edits in that folder and commands that name it, and reports any production file that changed during a session.
 - Sessions use the GAF skills in `apps/desktop/plugin`. They don't load the user's or the workspace's own Claude Code settings, hooks, `CLAUDE.md` files, or MCP servers.

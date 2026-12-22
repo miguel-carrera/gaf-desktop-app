@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { appendFile, cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, appendFile, cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,6 +40,12 @@ async function snapshot({ root }: Sample) {
   return Object.fromEntries(contents);
 }
 
+/** Fills in what the sample's draft still leaves open. */
+async function completeDraft({ libraryPath }: Sample) {
+  const file = path.join(libraryPath, 'Test/customer-feedback-digest/task-definition.md');
+  await writeFile(file, (await readFile(file, 'utf8')).replaceAll('TODO: ', ''));
+}
+
 describe('BaseActions', () => {
   let sample: Sample;
   let adapter: BaseAdapter;
@@ -69,12 +75,22 @@ describe('BaseActions', () => {
       await installScripts(terminal.brainPath);
 
       const id = 'customer-feedback-digest';
-      for (const status of ['APPROVED', 'IN_DEVELOPMENT', 'VALIDATED', 'ACTIVE', 'DEPRECATED']) {
+      expect(await nextStep(id)).toMatchObject({
+        blockedBy: 'The definition isn’t complete yet. Still missing: Output format.',
+      });
+      await expect(advance(id, 'IN_DEVELOPMENT')).rejects.toThrow('Output format');
+      await Promise.all([sample, terminal].map(completeDraft));
+      for (const status of ['IN_DEVELOPMENT', 'VALIDATED', 'ACTIVE']) {
         expect(await nextStep(id)).toEqual({ status });
         expect(await advance(id, status)).toMatchObject({ exitCode: 0, succeeded: true });
         // No issues: the catalog and task-definition.md agree after every step.
         expect(await adapter.getTask(id)).toMatchObject({ status, issues: [] });
       }
+      expect(await adapter.getTask(id)).toMatchObject({
+        nextStep: { status: 'DRAFT' },
+        otherStep: { status: 'DEPRECATED' },
+      });
+      await advance(id, 'DEPRECATED');
       expect(await nextStep(id)).toBeUndefined();
 
       const payload = path.join(terminal.root, 'payload.json');
@@ -103,10 +119,97 @@ describe('BaseActions', () => {
     }
   }, 30_000);
 
+  it('updates a deployed task in Test, while its production version stays in use', async () => {
+    const id = 'low-stock-alert';
+    const production = path.join(sample.libraryPath, 'Production', id);
+    const definition = path.join(sample.libraryPath, 'Test', id, 'task-definition.md');
+    const readOnly = new BaseAdapter(sample, Date.now, () => [], true);
+    const before = await readOnly.getTask(id);
+    const { version } = before;
+    expect((await adapter.getTask(id)).production).toEqual({ version });
+
+    expect((await advance(id, 'DRAFT')).succeeded).toBe(true);
+    const update = await adapter.getTask(id);
+    expect(update).toMatchObject({
+      status: 'DRAFT',
+      environment: 'test',
+      location: `Test/${id}`,
+      production: { version },
+      runnableIn: ['test', 'production'],
+      issues: [],
+    });
+    expect(await adapter.getRunFolder(update, 'production')).toBe(production);
+    // Another tool can leave the environment as it was. Production must still mean Production.
+    const mixed = { ...update, environment: 'production' as const };
+    expect(await adapter.getRunFolder(mixed, 'production')).toBe(production);
+
+    // The approved definition also updates the catalog.
+    const text = await readFile(definition, 'utf8');
+    await writeFile(definition, text.replace(/(\*\*VERSION\*\*: ).*/, '$19.0'));
+    const action = await actions.advance(id, 'IN_DEVELOPMENT');
+    expect(action.payload).toMatchObject({ status: 'APPROVED', version: '9.0.0' });
+    expect(action.nextPayload).toEqual({ task_id: id, status: 'IN_DEVELOPMENT' });
+    const record = await run(action);
+    expect(record.command.split('\n')).toHaveLength(2);
+    expect(await adapter.getTask(id)).toMatchObject({ version: '9.0.0', production: { version } });
+
+    // People who only run tasks don't notice the update.
+    expect(await readOnly.getTask(id)).toMatchObject({
+      status: 'ACTIVE',
+      environment: 'production',
+      version,
+      folder: production,
+      issues: before.issues,
+    });
+  });
+
+  it('stops after the first call of a script fails', async () => {
+    const record = await run({
+      title: '',
+      effect: '',
+      script: 'register-task.js',
+      args: [],
+      payload: { task_id: 'customer-feedback-digest', status: 'NONSENSE' },
+      nextPayload: { task_id: 'customer-feedback-digest', status: 'IN_DEVELOPMENT' },
+    });
+    expect(record.succeeded).toBe(false);
+    expect((await adapter.getTask('customer-feedback-digest')).status).toBe('DRAFT');
+  });
+
+  it('can’t update a task without a copy in Test', async () => {
+    await rm(path.join(sample.libraryPath, 'Test/low-stock-alert'), { recursive: true });
+    await expect(actions.advance('low-stock-alert', 'DRAFT')).rejects.toThrow('no copy');
+    await access(path.join(sample.libraryPath, 'Production/low-stock-alert/run.js'));
+  });
+
+  it('registers what Claude wrote as a draft, even with gaps', async () => {
+    const task = { id: 'stock-count', name: 'Stock Count' };
+    expect(await actions.checkNewTask(task)).toEqual(task);
+    await expect(actions.registerDraft(task)).rejects.toThrow('Write task-definition.md');
+    const folder = path.join(sample.libraryPath, 'Test/stock-count');
+    await cp(path.join(sample.libraryPath, 'Test/customer-feedback-digest'), folder, {
+      recursive: true,
+    });
+    const definition = path.join(folder, 'task-definition.md');
+    const text = (await readFile(definition, 'utf8'))
+      .replace(/(\*\*OWNER\*\*: ).*/, '$1TODO: who owns it?')
+      .replace(/(\*\*STATUS\*\*: ).*/, '$1VALIDATED');
+    await writeFile(definition, text);
+    expect((await run(await actions.registerDraft(task))).succeeded).toBe(true);
+    const created = await adapter.getTask(task.id);
+    expect(created).toMatchObject({ name: 'Stock Count', status: 'DRAFT', inCatalog: true });
+    expect(created.nextStep?.blockedBy).toContain('Owner, Output format');
+    await expect(actions.registerDraft(task)).rejects.toThrow('already in the catalog');
+    await expect(actions.checkNewTask(task)).rejects.toThrow('already a task');
+    await expect(actions.checkNewTask({ id: '../x', name: ' ' })).rejects.toThrow('lowercase');
+  });
+
   it('offers only the next step, and explains what blocks it', async () => {
     await expect(actions.advance('customer-feedback-digest', 'ACTIVE')).rejects.toThrow('changed');
     await expect(actions.advance('legacy-order-export', 'ACTIVE')).rejects.toThrow('changed');
-    await expect(actions.advance('discount-code-importer', 'APPROVED')).rejects.toThrow('changed');
+    await expect(actions.advance('discount-code-importer', 'IN_DEVELOPMENT')).rejects.toThrow(
+      'changed',
+    );
 
     // Older versions of the framework don't have the status.
     const values = path.join(sample.brainPath, 'schemas/allowed-values.md');
@@ -152,13 +255,14 @@ describe('BaseActions', () => {
     const file = path.join(sample.libraryPath, 'Test', id, 'task-definition.md');
     const original = (await readFile(file, 'utf8')).replace(/\r?\n/g, '\r\n');
     await writeFile(file, original);
-    expect((await advance(id, 'APPROVED')).output).toContain('Updated STATUS in:');
+    const update = { title: '', effect: '', script: 'register-task.js', args: [] };
+    const approve = await run({ ...update, payload: { task_id: id, status: 'APPROVED' } });
+    expect(approve.output).toContain('Updated STATUS in:');
     expect(await readFile(file, 'utf8')).toBe(
       original.replace('**STATUS**: DRAFT', '**STATUS**: APPROVED'),
     );
 
     // Other changes to the catalog leave the definition alone.
-    const update = { title: '', effect: '', script: 'register-task.js', args: [] };
     const record = await run({ ...update, payload: { task_id: id, version: '1.0.1' } });
     expect(record.succeeded).toBe(true);
     expect(record.output).not.toContain('Updated STATUS in:');
@@ -199,7 +303,7 @@ describe('BaseActions', () => {
       location: 'Test/stock-count',
       businessGoal: 'Count: "all" items',
       // Its folder comes later, so the next step has to wait.
-      nextStep: { status: 'APPROVED', blockedBy: 'The task’s folder is missing.' },
+      nextStep: { status: 'IN_DEVELOPMENT', blockedBy: 'The task’s folder is missing.' },
     });
   });
 

@@ -3,16 +3,25 @@ import { z } from 'zod';
 import type { PlannedAction } from '../actions/action-runner';
 import type {
   NextStep,
+  TaskDetail,
   TaskRegistration,
   TierAdapter,
   VersionBump,
   Workspace,
 } from '../adapter/types';
 import { CATALOG_FILE, parseCatalog } from './catalog';
+import { fullVersion } from './definition';
 import { isFolder, readText } from './files';
+import { parseTaskDefinition } from './task-files';
 
 const required = (label: string) => z.string().trim().min(1, `${label} is missing.`);
-const registrationSchema = z.object({
+const versionSchema = z
+  .string()
+  .trim()
+  .regex(/^\d+\.\d+\.\d+$/, 'The version must look like 1.0.0.');
+const tierSchema = z.enum(['SIMPLE', 'MID_COMPLEX', 'COMPLEX'], 'Choose a complexity.');
+const triggerSchema = z.enum(['MANUAL', 'SCHEDULE', 'EVENT'], 'Choose a trigger.');
+const newTaskSchema = z.object({
   id: z
     .string()
     .trim()
@@ -21,20 +30,44 @@ const registrationSchema = z.object({
       'The task ID can only have lowercase letters, numbers, and single hyphens, like daily-report.',
     ),
   name: required('The name'),
-  version: z
-    .string()
-    .trim()
-    .regex(/^\d+\.\d+\.\d+$/, 'The version must look like 1.0.0.'),
-  complexityTier: z.enum(['SIMPLE', 'MID_COMPLEX', 'COMPLEX'], 'Choose a complexity.'),
+});
+const registrationSchema = newTaskSchema.extend({
+  version: versionSchema,
+  complexityTier: tierSchema,
   owner: required('The owner'),
-  trigger: z.enum(['MANUAL', 'SCHEDULE', 'EVENT'], 'Choose a trigger.'),
+  trigger: triggerSchema,
   businessGoal: required('The goal'),
   successMetric: required('The success measure'),
 });
 
+function check<T>(schema: z.ZodType<T>, input: unknown): T {
+  const result = schema.safeParse(input);
+  if (result.success) return result.data;
+  throw new Error(result.error.issues.map(({ message }) => message).join('\n'));
+}
+
+/** Values in the catalog that the approved definition changes, such as the version of an update. */
+function findCatalogChanges(task: TaskDetail): Record<string, string> {
+  const { fields } = parseTaskDefinition(task.definition ?? '');
+  const values: [key: string, current: string, schema: z.ZodType<string>][] = [
+    ['VERSION', fullVersion(task.version), z.string().transform(fullVersion).pipe(versionSchema)],
+    ['COMPLEXITY_TIER', task.complexityTier, tierSchema],
+    ['OWNER', task.owner, required('')],
+    ['TRIGGER', task.trigger, triggerSchema],
+    ['BUSINESS_GOAL', task.businessGoal, required('')],
+    ['SUCCESS_METRIC', task.successMetric, required('')],
+  ];
+  return Object.fromEntries(
+    values.flatMap(([key, current, schema]) => {
+      const { data } = schema.safeParse(fields.get(key));
+      return data !== undefined && data !== current ? [[key.toLowerCase(), data]] : [];
+    }),
+  );
+}
+
 const STEP_VERBS: Record<NextStep['status'], string> = {
-  APPROVED: 'Approve',
-  IN_DEVELOPMENT: 'Start development of',
+  DRAFT: 'Start an update of',
+  IN_DEVELOPMENT: 'Approve and start development of',
   VALIDATED: 'Mark as validated:',
   ACTIVE: 'Deploy',
   DEPRECATED: 'Deprecate',
@@ -51,11 +84,7 @@ export class BaseActions {
   ) {}
 
   async register(input: TaskRegistration): Promise<PlannedAction> {
-    const result = registrationSchema.safeParse(input);
-    if (!result.success) {
-      throw new Error(result.error.issues.map(({ message }) => message).join('\n'));
-    }
-    const task = result.data;
+    const task = check(registrationSchema, input);
 
     // register-task.js would change the existing task instead of refusing.
     const catalog = parseCatalog(
@@ -94,22 +123,90 @@ export class BaseActions {
     };
   }
 
-  /** Moves a task to `status`, which must be the task's next step. */
+  /** Returns the name and ID of a task that doesn't exist yet, or throws if they can't be used. */
+  async checkNewTask(input: { id: string; name: string }): Promise<{ id: string; name: string }> {
+    const task = check(newTaskSchema, input);
+    const { tasks } = await this.adapter.listTasks();
+    if (tasks.some(({ id }) => id === task.id)) {
+      throw new Error(`There is already a task ${task.id}. Choose another task ID.`);
+    }
+    return task;
+  }
+
+  /** Registers a task as a draft, from a definition that may still have gaps. */
+  async registerDraft({ id, name }: { id: string; name: string }): Promise<PlannedAction> {
+    const { tasks } = await this.adapter.listTasks();
+    const task = tasks.find((candidate) => candidate.id === id);
+    if (task?.inCatalog) throw new Error('The task is already in the catalog.');
+    if (
+      task?.location !== `Test/${id}` ||
+      task.issues.some(({ code }) => code === 'missing-file')
+    ) {
+      throw new Error(`Write task-definition.md and manifest.yaml in Test/${id} first.`);
+    }
+    // The approval later replaces what is still missing here with the definition's values.
+    const action = await this.register({
+      id,
+      name,
+      version: versionSchema.safeParse(fullVersion(task.version)).data ?? '1.0.0',
+      complexityTier: tierSchema.safeParse(task.complexityTier).data ?? 'SIMPLE',
+      owner: task.owner || 'TODO',
+      trigger: triggerSchema.safeParse(task.trigger).data ?? 'MANUAL',
+      businessGoal: task.businessGoal || 'TODO',
+      successMetric: task.successMetric || 'TODO',
+    });
+    return {
+      ...action,
+      effect: 'This adds the task to the catalog as a draft.',
+      payload: { ...action.payload, status: 'DRAFT' },
+    };
+  }
+
+  /** Moves a task to `status`, which must be one of the task's possible steps. */
   async advance(taskId: string, status: string): Promise<PlannedAction> {
     const task = await this.adapter.getTask(taskId);
-    const { nextStep } = task;
-    if (!nextStep || nextStep.status !== status) {
-      throw new Error('The task’s status has changed. Check the task and try again.');
-    }
-    if (nextStep.blockedBy) throw new Error(nextStep.blockedBy);
-    const title = `${STEP_VERBS[nextStep.status]} ${task.name}`;
-    if (nextStep.status === 'ACTIVE') {
+    const step = [task.nextStep, task.otherStep].find((candidate) => candidate?.status === status);
+    if (!step) throw new Error('The task’s status has changed. Check the task and try again.');
+    if (step.blockedBy) throw new Error(step.blockedBy);
+    const title = `${STEP_VERBS[step.status]} ${task.name}`;
+    if (step.status === 'ACTIVE') {
       const production = `Production/${taskId}`;
       const replaces = await isFolder(path.join(this.workspace.libraryPath, production));
       const effect =
         `This copies ${task.location} to ${production} and makes the task active.` +
         (replaces ? ' It replaces files that are already there, and can’t be undone.' : '');
       return { title, effect, script: 'deploy-task.js', args: [taskId] };
+    }
+    if (step.status === 'DRAFT') {
+      return {
+        title,
+        effect:
+          'This takes the copy in Test back to draft, so the update goes through the whole ' +
+          'process. The production version stays as it is until you deploy.',
+        script: 'register-task.js',
+        args: [],
+        payload: { task_id: taskId, status, environment: 'test' },
+      };
+    }
+    if (step.status === 'IN_DEVELOPMENT') {
+      const changes = findCatalogChanges(task);
+      const development = { task_id: taskId, status };
+      return {
+        title,
+        effect:
+          'This approves the task’s definition and starts development.' +
+          (Object.keys(changes).length > 0
+            ? ' It also updates the catalog with what the definition says now.'
+            : ''),
+        script: 'register-task.js',
+        args: [],
+        ...(task.status === 'DRAFT'
+          ? {
+              payload: { task_id: taskId, status: 'APPROVED', ...changes },
+              nextPayload: development,
+            }
+          : { payload: { ...development, ...changes } }),
+      };
     }
     return {
       title,

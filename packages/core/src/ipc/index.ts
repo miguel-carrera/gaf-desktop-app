@@ -104,6 +104,8 @@ export type ToolState = 'running' | 'done' | 'failed' | 'denied';
 export interface PermissionRequest {
   id: string;
   tool: string;
+  /** What a framework script would do, in plain words. */
+  summary?: string;
   /** The file it's about, if any. */
   file?: string;
   /** Everything that Claude wants to do, unshortened. */
@@ -136,6 +138,38 @@ export interface SessionDetail extends SessionSummary {
   draft: string;
   requests: PermissionRequest[];
   tokens: number;
+}
+
+/** One point of the validation checklist, with what Claude found. */
+export interface ValidationCheck {
+  name: string;
+  result: 'pass' | 'fail' | 'not-applicable';
+  evidence: string;
+}
+
+/**
+ * - none: there is no report
+ * - outdated: the task's files changed after the report
+ * - failed: at least one check failed
+ * - passed: the user can mark the task as validated
+ * - confirmed: the user did, so the task can be deployed
+ */
+export type ValidationStage = 'none' | 'outdated' | 'failed' | 'passed' | 'confirmed';
+
+export interface ValidationState {
+  stage: ValidationStage;
+  checks: ValidationCheck[];
+  checkedAt?: string;
+  /** The newest Test run. It's outdated if the code changed after it started. */
+  testRun: 'none' | 'outdated' | 'failed' | 'unfinished' | 'success';
+}
+
+/** What the user knows about a task that Claude should set up. */
+export interface NewTask {
+  id: string;
+  name: string;
+  /** Any text about the task, such as a message from its owner. */
+  request: string;
 }
 
 /** A task definition that no longer says what the user approved. */
@@ -188,6 +222,8 @@ export interface IpcContract {
   'sessions:list': { args: []; result: SessionList };
   'sessions:get': { args: [id: string]; result: SessionDetail };
   'sessions:start': { args: [message: string, taskId?: string]; result: string };
+  'sessions:create-task': { args: [task: NewTask]; result: string };
+  'sessions:validation': { args: [taskId: string]; result: ValidationState };
   'sessions:definition': { args: [id: string]; result: DefinitionChange | null };
   'sessions:approve-definition': { args: [id: string, definition: string]; result: void };
   'sessions:send': { args: [id: string, message: string]; result: void };
@@ -251,7 +287,7 @@ export interface GafApi {
   /** Actions that the app ran in the active workspace, newest first. */
   listActions(): Promise<ActionRecord[]>;
   registerTask(task: TaskRegistration): Promise<ActionRecord | null>;
-  /** Moves a task to its next status. `status` must be the one in the task's `nextStep`. */
+  /** Moves a task to `status`, which must be its `nextStep` or `otherStep`. */
   advanceTask(taskId: string, status: string): Promise<ActionRecord | null>;
   publishLibrary(category: string, name: string, bump: VersionBump): Promise<ActionRecord | null>;
 
@@ -264,6 +300,9 @@ export interface GafApi {
   getSession(id: string): Promise<SessionDetail>;
   /** Starts a session about a task, or about the whole active workspace, and returns its ID. */
   startSession(message: string, taskId?: string): Promise<string>;
+  /** Starts a session in which Claude creates a new task, and returns its ID. */
+  createTask(task: NewTask): Promise<string>;
+  getValidation(taskId: string): Promise<ValidationState>;
   /** What changed in the session's task definition since the user approved it, if anything. */
   getDefinitionChange(id: string): Promise<DefinitionChange | null>;
   /** Approves exactly this text as the new definition, and lets Claude continue. */

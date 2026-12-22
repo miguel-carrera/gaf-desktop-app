@@ -9,6 +9,7 @@ import type {
   SessionDetail,
   TaskDetail,
   TaskSummary,
+  ValidationState,
   WorkspaceState,
 } from '@gaf/console-core/ipc';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -229,7 +230,7 @@ it('filters tasks by text, status, and problems', async () => {
   expect([...status.children].map((option) => option.textContent)).toEqual([
     'All statuses',
     'Draft',
-    'Active',
+    'In production',
   ]);
   fireEvent.change(status, { target: { value: 'DRAFT' } });
   expect(await shownTasks()).toEqual(['New Report']);
@@ -452,7 +453,7 @@ it('groups tasks by status, including an unknown one', async () => {
       Promise.resolve({ tasks: [...tasks, task('Odd', { status: 'PAUSED' })], issues: [] }),
   });
   await press('Lifecycle');
-  const active = await screen.findByRole('region', { name: 'Active' });
+  const active = await screen.findByRole('region', { name: 'In production' });
   expect(within(active).getAllByRole('button')).toHaveLength(2);
   expect(active.textContent).toContain('Uses an unpublished library');
   expect(screen.getByRole('region', { name: 'Paused' }).textContent).toContain('Odd');
@@ -579,7 +580,7 @@ it('moves a task to its next step and shows the result', async () => {
     .mockResolvedValueOnce(null)
     .mockResolvedValueOnce(record({ succeeded: false, exitCode: 1, output: 'Disk is full' }))
     .mockImplementationOnce(() => {
-      status = 'APPROVED';
+      status = 'ACTIVE';
       return Promise.resolve(record());
     });
   renderApp({
@@ -588,24 +589,113 @@ it('moves a task to its next step and shows the result', async () => {
     getTask: (id) =>
       Promise.resolve({
         ...detail(id),
+        definition: '# The definition',
         status,
         nextStep:
           status === 'DRAFT'
-            ? { status: 'APPROVED' }
-            : { status: 'IN_DEVELOPMENT', blockedBy: 'The folder is missing.' },
+            ? { status: 'IN_DEVELOPMENT' }
+            : { status: 'DRAFT', blockedBy: 'There is no copy.' },
+        ...(status === 'ACTIVE' && { otherStep: { status: 'DEPRECATED' } }),
+      }),
+  });
+  const approve = 'Approve and start development';
+  await press('New Report');
+  await press('Read the definition');
+  expect(await screen.findByRole('heading', { name: 'The definition' })).toBeDefined();
+  await press(approve);
+  // Canceled, so nothing is shown.
+  expect(advanceTask).toHaveBeenCalledWith('New Report', 'IN_DEVELOPMENT');
+  await press(approve);
+  expect((await screen.findByRole('alert')).textContent).toContain('Disk is full');
+  await press(approve);
+  expect((await screen.findByRole('status')).textContent).toBe('Done: Approve New Report');
+  const next = await screen.findByRole<HTMLButtonElement>('button', { name: 'Start an update' });
+  expect(next.disabled).toBe(true);
+  expect(screen.getByText('There is no copy.')).toBeDefined();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Deprecate' }).disabled).toBe(false);
+});
+
+it('shows the version in production next to the status of an update', async () => {
+  const update = task('New Report', {
+    status: 'IN_DEVELOPMENT',
+    environment: 'test',
+    version: '1.1.0',
+    production: { version: '1.0.0' },
+  });
+  renderApp({ ...developer, listTasks: () => Promise.resolve({ tasks: [update], issues: [] }) });
+  expect(await screen.findByText('In production: version 1.0.0')).toBeDefined();
+  expect(screen.getByText('Update: In development')).toBeDefined();
+});
+
+const report: ValidationState = {
+  stage: 'passed',
+  checks: [{ name: 'Secrets', result: 'pass', evidence: 'Searched every file.' }],
+  checkedAt: '2026-12-22T12:00:00Z',
+  testRun: 'outdated',
+};
+
+it.each([
+  ['IN_DEVELOPMENT', 'none', 'Validate with Claude'],
+  ['IN_DEVELOPMENT', 'failed', 'Validate again'],
+  ['IN_DEVELOPMENT', 'passed', 'Mark as validated'],
+  ['VALIDATED', 'outdated', 'Validate again'],
+  ['VALIDATED', 'passed', 'Mark as validated'],
+  ['VALIDATED', 'confirmed', 'Deploy'],
+] as const)('needs a current report before a deploy: %s, %s', async (status, stage, button) => {
+  const startSession = vi.fn(() => Promise.resolve('s1'));
+  renderApp({
+    ...developer,
+    startSession,
+    getSession: () => Promise.resolve(session),
+    getValidation: () => Promise.resolve({ ...report, stage }),
+    getTask: (id) =>
+      Promise.resolve({
+        ...detail(id),
+        status,
+        nextStep: { status: status === 'VALIDATED' ? 'ACTIVE' : 'VALIDATED' },
+        ...(status === 'VALIDATED' && { otherStep: { status: 'VALIDATED' } }),
       }),
   });
   await press('New Report');
-  await press('Approve');
-  // Canceled, so nothing is shown.
-  expect(advanceTask).toHaveBeenCalledWith('New Report', 'APPROVED');
-  await press('Approve');
-  expect((await screen.findByRole('alert')).textContent).toContain('Disk is full');
-  await press('Approve');
-  expect((await screen.findByRole('status')).textContent).toBe('Done: Approve New Report');
-  const next = await screen.findByRole<HTMLButtonElement>('button', { name: 'Start development' });
-  expect(next.disabled).toBe(true);
-  expect(screen.getByText('The folder is missing.')).toBeDefined();
+  expect(await screen.findByRole('button', { name: button })).toBeDefined();
+  const region = screen.getByRole('region', { name: 'Next step' });
+  const others = ['Validate with Claude', 'Validate again', 'Mark as validated', 'Deploy'];
+  for (const name of others.filter((other) => other !== button)) {
+    expect(within(region).queryByRole('button', { name })).toBeNull();
+  }
+  if (stage !== 'none') {
+    expect(region.textContent).toContain('Searched every file.');
+    expect(region.textContent).toContain('The code changed after the last run in Test.');
+  }
+  if (button.startsWith('Validate')) {
+    await press(button);
+    expect(await screen.findByRole('heading', { name: 'Fix the report' })).toBeDefined();
+    expect(startSession).toHaveBeenCalledWith(expect.stringContaining('proof'), 'New Report');
+  }
+});
+
+it('creates a task with Claude from pasted text', async () => {
+  const createTask = vi
+    .fn<Window['gaf']['createTask']>()
+    .mockRejectedValueOnce(new Error('There is already a task.'))
+    .mockResolvedValueOnce('s1');
+  renderApp({ ...developer, createTask, getSession: () => Promise.resolve(session) });
+  await press('New task');
+  const type = async (label: string, value: string) =>
+    fireEvent.change(await screen.findByLabelText(label), { target: { value } });
+  await type('Name', 'Relatório de Vendas!');
+  expect(screen.getByLabelText<HTMLInputElement>('Task ID').value).toBe('relatorio-de-vendas');
+  await type('What the task owner told you', 'Every Monday…');
+  await press('Create with Claude');
+  expect((await screen.findByRole('alert')).textContent).toBe('There is already a task.');
+  await type('Task ID', 'vendas');
+  await press('Create with Claude');
+  expect(await screen.findByRole('heading', { name: 'Fix the report' })).toBeDefined();
+  expect(createTask).toHaveBeenLastCalledWith({
+    id: 'vendas',
+    name: 'Relatório de Vendas!',
+    request: 'Every Monday…',
+  });
 });
 
 it('offers no changes in read-only mode', async () => {
@@ -614,7 +704,7 @@ it('offers no changes in read-only mode', async () => {
       Promise.resolve({ ...detail(id), inCatalog: false, nextStep: { status: 'DEPRECATED' } }),
   });
   await shownTasks();
-  expect(screen.queryByRole('button', { name: 'Register a task' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'New task' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Changes' })).toBeNull();
   await press('Sales Summary');
   await screen.findByText('Save time.');

@@ -7,6 +7,8 @@ export {
 } from './actions/action-runner';
 export { BaseActions } from './base/actions';
 export { BaseAdapter } from './base/base-adapter';
+export { checkTestRun, ValidationStore } from './base/validation-store';
+export type { ChangePreview, ChangeSource, TaskActions, TaskChange } from './claude/console-tools';
 export { claudeEnvironment, findClaude } from './claude/find-claude';
 export {
   SessionManager,

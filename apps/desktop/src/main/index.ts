@@ -5,6 +5,7 @@ import {
   RunManager,
   SessionManager,
   SettingsStore,
+  ValidationStore,
 } from '@gaf/console-core';
 import type { ChangeKind, IpcEvents, RunLink } from '@gaf/console-core/ipc';
 import { app, BrowserWindow, session } from 'electron';
@@ -116,22 +117,27 @@ void app.whenReady().then(async () => {
       if (!run.isAlive) void runs.notifyIfFailed(run);
     },
   });
-  const workspaces = new WorkspaceService(settings, manager, notifyWorkspaceChanged);
+  const workspaces = new WorkspaceService(settings, manager, config.mode, notifyWorkspaceChanged);
   const runs = new RunService(manager, workspaces, config.mode, openRun);
+  const actions = new ActionService(
+    new ActionLog(path.join(userData, 'actions.jsonl')),
+    workspaces,
+    manager,
+    await ValidationStore.open(path.join(userData, 'validations.json')),
+    () => sessionManager,
+    () => notifyWorkspaceChanged(['tasks']),
+  );
   const sessionManager = await SessionManager.open(path.join(userData, 'sessions'), {
     pluginPath: app.isPackaged
       ? path.join(process.resourcesPath, 'gaf-plugin')
       : path.join(app.getAppPath(), 'plugin'),
+    taskActions: actions,
     onChange: (session) => {
       sendToUi('session:changed', session.id);
       background.update();
       sessions.notifyIfAway(session);
     },
   });
-  const actionLog = new ActionLog(path.join(userData, 'actions.jsonl'));
-  const actions = new ActionService(actionLog, workspaces, manager, sessionManager, () =>
-    notifyWorkspaceChanged(['tasks']),
-  );
   const sessions = new SessionService(sessionManager, workspaces, openSession);
   const background = new BackgroundMode(
     { names: () => manager.active.map((run) => run.taskName), stopAll: () => manager.stopAll() },

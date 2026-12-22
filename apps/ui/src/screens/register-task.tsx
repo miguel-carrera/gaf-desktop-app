@@ -31,20 +31,20 @@ export function RegisterTaskScreen({
   onBack,
   onRegistered,
 }: {
-  /** A task that has a folder but isn't in the catalog. Without it, the form starts empty. */
-  task?: TaskSummary | undefined;
+  /** A task that has a folder but isn't in the catalog. */
+  task: TaskSummary;
   onBack: () => void;
   onRegistered: (taskId: string) => void;
 }) {
   const [values, setValues] = useState<TaskRegistration>({
-    id: task?.id ?? '',
-    name: task?.name ?? '',
-    version: task?.version || '1.0.0',
-    owner: task?.owner ?? '',
-    trigger: known(TRIGGERS, task?.trigger),
-    complexityTier: known(TIERS, task?.complexityTier),
-    businessGoal: task?.businessGoal ?? '',
-    successMetric: task?.successMetric ?? '',
+    id: task.id,
+    name: task.name,
+    version: task.version || '1.0.0',
+    owner: task.owner,
+    trigger: known(TRIGGERS, task.trigger),
+    complexityTier: known(TIERS, task.complexityTier),
+    businessGoal: task.businessGoal,
+    successMetric: task.successMetric,
   });
   const set = (field: keyof TaskRegistration) => (value: string) =>
     setValues((current) => ({ ...current, [field]: value }));
@@ -68,9 +68,7 @@ export function RegisterTaskScreen({
       <header className="space-y-1">
         <h1 className="text-xl font-semibold">Register a task</h1>
         <p className="text-muted-foreground text-sm">
-          {task
-            ? 'Adds this task to the catalog. Its status and libraries come from its own files.'
-            : 'Adds the task to the catalog as a draft. Its folder is created separately.'}
+          Adds this task to the catalog. Its status and libraries come from its own files.
         </p>
       </header>
       <form onSubmit={submit} className="space-y-4">
@@ -80,7 +78,7 @@ export function RegisterTaskScreen({
             <input
               value={values[field]}
               // The ID of an existing task is the name of its folder.
-              readOnly={field === 'id' && task !== undefined}
+              readOnly={field === 'id'}
               onChange={(event) => set(field)(event.target.value)}
               placeholder={hint}
               className={cn(fieldClass, 'read-only:bg-muted block w-full px-3')}

@@ -95,6 +95,8 @@ export interface TaskSummary {
   /** Task folder, relative to the library. */
   location: string;
   inCatalog: boolean;
+  /** Set if the task has a production version, which can be older than the copy in Test. */
+  production?: { version?: string };
   /** Newest run in the task's own environment. */
   lastRun?: RunRecord;
   /** Finished runs in the task's own environment. */
@@ -115,10 +117,10 @@ export interface TaskManifest {
   failureProtocol: Record<string, string>;
 }
 
-/** The only status that a task can move to from its current one. */
+/** A status that a task can move to from its current one. */
 export interface NextStep {
-  /** ACTIVE means deploying the task. */
-  status: 'APPROVED' | 'IN_DEVELOPMENT' | 'VALIDATED' | 'ACTIVE' | 'DEPRECATED';
+  /** DRAFT means starting an update of a deployed task, and ACTIVE means deploying it. */
+  status: 'DRAFT' | 'IN_DEVELOPMENT' | 'VALIDATED' | 'ACTIVE' | 'DEPRECATED';
   /** Why the step isn't possible right now. */
   blockedBy?: string;
 }
@@ -139,6 +141,8 @@ export interface TaskDetail extends TaskSummary {
   runnableIn: Environment[];
   /** Absent for a task that isn't in the catalog, or has reached the end of its lifecycle. */
   nextStep?: NextStep;
+  /** A less common step: retiring a deployed task, or validating a task again. */
+  otherStep?: NextStep;
   /** Shared libraries of the task that must be published before it can be deployed. */
   unpublishedLibraries: string[];
 }

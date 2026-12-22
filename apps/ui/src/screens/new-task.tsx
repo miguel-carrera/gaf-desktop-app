@@ -1,0 +1,109 @@
+import type { NewTask } from '@gaf/console-core/ipc';
+import { useMutation } from '@tanstack/react-query';
+import { ArrowLeft } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { fieldClass, QueryView } from '@/components/common';
+import { ClaudeSetup } from '@/components/sessions';
+import { Button } from '@/components/ui/button';
+import { errorText } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import { useClaude } from '@/queries';
+
+/** "Relatório de Vendas" becomes "relatorio-de-vendas". */
+const toId = (name: string) =>
+  name
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+/** Claude creates the task from what the user already has, such as a message from its owner. */
+export function NewTaskScreen({
+  onBack,
+  onStarted,
+}: {
+  onBack: () => void;
+  onStarted: (sessionId: string) => void;
+}) {
+  const claude = useClaude();
+  const [name, setName] = useState('');
+  const [chosenId, setChosenId] = useState<string>();
+  const [request, setRequest] = useState('');
+  const id = chosenId ?? toId(name);
+  const create = useMutation({
+    mutationFn: (task: NewTask) => window.gaf.createTask(task),
+    onSuccess: onStarted,
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    create.mutate({ id, name, request });
+  };
+  const field = cn(fieldClass, 'block w-full px-3');
+
+  return (
+    <div className="max-w-xl space-y-4">
+      <Button variant="ghost" size="sm" className="-ml-3" onClick={onBack}>
+        <ArrowLeft aria-hidden />
+        Back
+      </Button>
+      <header className="space-y-1">
+        <h1 className="text-xl font-semibold">New task</h1>
+        <p className="text-muted-foreground text-sm">
+          Claude reads the text, writes the task’s definition as a draft, and asks you about
+          anything that is missing. You review and approve the definition before anything is built.
+        </p>
+      </header>
+      <QueryView
+        query={claude}
+        loading="Looking for Claude Code…"
+        failed="Claude Code can’t be checked"
+      >
+        {(info) =>
+          info.payment ? (
+            <form onSubmit={submit} className="space-y-4 text-sm">
+              <label className="block space-y-1">
+                <span className="font-medium">Name</span>
+                <input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="For example: Daily Sales Summary"
+                  className={field}
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-medium">Task ID</span>
+                <input
+                  value={id}
+                  onChange={(event) => setChosenId(event.target.value)}
+                  placeholder="Also the folder name. For example: daily-sales-summary"
+                  className={field}
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-medium">What the task owner told you</span>
+                <textarea
+                  rows={12}
+                  value={request}
+                  onChange={(event) => setRequest(event.target.value)}
+                  placeholder="Paste the message or notes here, in any form"
+                  className="border-input focus-visible:ring-ring block w-full rounded-md border bg-transparent px-3 py-2 outline-none focus-visible:ring-2"
+                />
+              </label>
+              {create.error && (
+                <p role="alert" className="text-destructive whitespace-pre-line">
+                  {errorText(create.error)}
+                </p>
+              )}
+              <Button type="submit" disabled={create.isPending}>
+                {create.isPending ? 'Starting…' : 'Create with Claude'}
+              </Button>
+            </form>
+          ) : (
+            <ClaudeSetup claude={info} limits={[]} />
+          )
+        }
+      </QueryView>
+    </div>
+  );
+}

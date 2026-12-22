@@ -69,6 +69,8 @@ export function registerIpcHandlers(
   handle('sessions:list', () => sessions.list());
   handle('sessions:get', (id) => sessions.manager.get(id));
   handle('sessions:start', (message, taskId) => sessions.start(message, taskId));
+  handle('sessions:create-task', (task) => sessions.createTask(task));
+  handle('sessions:validation', (taskId) => actions.validation(taskId));
   handle('sessions:definition', (id) => sessions.manager.sessionDefinitionChange(id));
   handle('sessions:approve-definition', (id, definition) =>
     sessions.approveDefinition(id, definition),

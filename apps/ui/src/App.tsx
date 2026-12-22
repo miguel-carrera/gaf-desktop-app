@@ -6,6 +6,7 @@ import { errorText } from '@/lib/format';
 import { useConfig, useSessionChanges, useWorkspaceChanges, useWorkspaces } from '@/queries';
 import { ActionsScreen } from '@/screens/actions';
 import { LifecycleScreen } from '@/screens/lifecycle';
+import { NewTaskScreen } from '@/screens/new-task';
 import { RegisterTaskScreen } from '@/screens/register-task';
 import { RegistryScreen } from '@/screens/registry';
 import { RunsScreen } from '@/screens/runs';
@@ -17,10 +18,8 @@ import { WorkspacesScreen } from '@/screens/workspaces';
 /** The task on screen, and the run to show first if the user came from one. */
 type OpenTask = Pick<RunLink, 'taskId'> & Partial<RunLink>;
 
-/** Set while the register form is open, with the task to register if it already has a folder. */
-interface Registering {
-  task?: TaskSummary;
-}
+/** The form on screen: for a new task, or to register one that already has a folder. */
+type Registering = 'new-task' | TaskSummary;
 
 /** Reads the run that a notification opened this window for. */
 function initialTask(): OpenTask | undefined {
@@ -55,6 +54,7 @@ function WorkspaceScreens({
   onRegister,
   sessionId,
   onOpenSession,
+  onShowSession,
 }: {
   workspaceId: string;
   mode: AppMode;
@@ -66,13 +66,15 @@ function WorkspaceScreens({
   onRegister: (registering: Registering | undefined) => void;
   sessionId: string | undefined;
   onOpenSession: (sessionId: string | undefined) => void;
+  /** Opens a session from another screen. */
+  onShowSession: (sessionId: string) => void;
 }) {
   const shared = { workspaceId, mode, onOpenTask };
   const isVisible = (target: View) => view === target && !task && !registering;
   return (
     <>
       <Screen visible={isVisible('tasks')}>
-        <TasksScreen {...shared} onRegister={() => onRegister({})} />
+        <TasksScreen {...shared} onNewTask={() => onRegister('new-task')} />
       </Screen>
       <Screen visible={isVisible('runs')}>
         <RunsScreen {...shared} />
@@ -100,11 +102,15 @@ function WorkspaceScreens({
       )}
       {registering && (
         <Screen visible>
-          <RegisterTaskScreen
-            task={registering.task}
-            onBack={() => onRegister(undefined)}
-            onRegistered={onOpenTask}
-          />
+          {registering === 'new-task' ? (
+            <NewTaskScreen onBack={() => onRegister(undefined)} onStarted={onShowSession} />
+          ) : (
+            <RegisterTaskScreen
+              task={registering}
+              onBack={() => onRegister(undefined)}
+              onRegistered={onOpenTask}
+            />
+          )}
         </Screen>
       )}
       {task && (
@@ -115,7 +121,7 @@ function WorkspaceScreens({
             runId={task.runId}
             mode={mode}
             onBack={onCloseTask}
-            onRegister={(target) => onRegister({ task: target })}
+            onRegister={onRegister}
           />
         </Screen>
       )}
@@ -146,16 +152,13 @@ export function App() {
     [],
   );
 
-  useEffect(
-    () =>
-      window.gaf.onOpenSession((id) => {
-        setView('sessions');
-        setRegistering(undefined);
-        setTask(undefined);
-        setSessionId(id);
-      }),
-    [],
-  );
+  const showSession = (id: string) => {
+    setView('sessions');
+    setRegistering(undefined);
+    setTask(undefined);
+    setSessionId(id);
+  };
+  useEffect(() => window.gaf.onOpenSession(showSession), []);
 
   const navigate = (target: View) => {
     setView(target);
@@ -217,6 +220,7 @@ export function App() {
               onCloseTask={() => setTask(undefined)}
               sessionId={sessionId}
               onOpenSession={setSessionId}
+              onShowSession={showSession}
             />
           )}
           {(!active || (view === 'workspaces' && !task && !registering)) && (
