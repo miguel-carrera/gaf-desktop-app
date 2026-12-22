@@ -9,7 +9,7 @@ import type { TaskRegistration } from '../adapter/types';
 import { copySample, installScripts } from '../testing/sample';
 import { BaseActions } from './actions';
 import { BaseAdapter } from './base-adapter';
-import { parseCatalog } from './catalog';
+import { CATALOG_FILE, parseCatalog } from './catalog';
 
 const newTask: TaskRegistration = {
   id: 'stock-count',
@@ -310,6 +310,26 @@ describe('BaseActions', () => {
     const created = await adapter.getTask(task.id);
     expect(created).toMatchObject({ name: 'Stock Count', status: 'DRAFT', inCatalog: true });
     expect(created.nextStep?.blockedBy).toContain('Owner, Output format');
+
+    // Later answers show at once. The catalog follows when the user approves the definition.
+    const readEntry = async () =>
+      parseCatalog(await readFile(path.join(sample.brainPath, CATALOG_FILE), 'utf8')).entries.get(
+        task.id,
+      );
+    const answered = text
+      .replace(/(\*\*OWNER\*\*: ).*/, '$1Miguel')
+      .replace(/(\*\*TRIGGER\*\*: ).*/, '$1EVENT')
+      .replace(/(\*\*STATUS\*\*: ).*/, '$1DRAFT')
+      .replaceAll('TODO: ', '');
+    await writeFile(definition, answered);
+    expect(await adapter.getTask(task.id)).toMatchObject({ owner: 'Miguel', trigger: 'EVENT' });
+    expect((await readEntry())?.owner).toContain('TODO');
+    expect(await advance(task.id, 'IN_DEVELOPMENT')).toMatchObject({ succeeded: true });
+    expect(await readEntry()).toMatchObject({
+      owner: 'Miguel',
+      trigger: 'EVENT',
+      status: 'IN_DEVELOPMENT',
+    });
     await expect(actions.registerDraft(task)).rejects.toThrow('already in the catalog');
     await expect(actions.checkNewTask(task)).rejects.toThrow('already a task');
     await expect(actions.checkNewTask({ id: '../x', name: ' ' })).rejects.toThrow('lowercase');

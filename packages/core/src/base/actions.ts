@@ -3,14 +3,13 @@ import { z } from 'zod';
 import type { PlannedAction } from '../actions/action-runner';
 import type {
   NextStep,
-  TaskDetail,
   TaskRegistration,
   TierAdapter,
   VersionBump,
   Workspace,
 } from '../adapter/types';
-import { CATALOG_FILE, parseCatalog } from './catalog';
-import { fullVersion } from './definition';
+import { CATALOG_FILE, parseCatalog, type CatalogEntry } from './catalog';
+import { fullVersion, tierSchema, triggerSchema } from './definition';
 import { isFolder, readText } from './files';
 import { parseTaskDefinition } from './task-files';
 
@@ -19,8 +18,6 @@ const versionSchema = z
   .string()
   .trim()
   .regex(/^\d+\.\d+\.\d+$/, 'The version must look like 1.0.0.');
-const tierSchema = z.enum(['SIMPLE', 'MID_COMPLEX', 'COMPLEX'], 'Choose a complexity.');
-const triggerSchema = z.enum(['MANUAL', 'SCHEDULE', 'EVENT'], 'Choose a trigger.');
 const newTaskSchema = z.object({
   id: z
     .string()
@@ -47,15 +44,22 @@ function check<T>(schema: z.ZodType<T>, input: unknown): T {
 }
 
 /** Values in the catalog that the approved definition changes, such as the version of an update. */
-function findCatalogChanges(task: TaskDetail): Record<string, string> {
-  const { fields } = parseTaskDefinition(task.definition ?? '');
-  const values: [key: string, current: string, schema: z.ZodType<string>][] = [
-    ['VERSION', fullVersion(task.version), z.string().transform(fullVersion).pipe(versionSchema)],
-    ['COMPLEXITY_TIER', task.complexityTier, tierSchema],
-    ['OWNER', task.owner, required('')],
-    ['TRIGGER', task.trigger, triggerSchema],
-    ['BUSINESS_GOAL', task.businessGoal, required('')],
-    ['SUCCESS_METRIC', task.successMetric, required('')],
+function findCatalogChanges(
+  entry: CatalogEntry | undefined,
+  definition: string,
+): Record<string, string> {
+  const { fields } = parseTaskDefinition(definition);
+  const values: [key: string, current: string | undefined, schema: z.ZodType<string>][] = [
+    [
+      'VERSION',
+      fullVersion(entry?.version ?? ''),
+      z.string().transform(fullVersion).pipe(versionSchema),
+    ],
+    ['COMPLEXITY_TIER', entry?.complexity_tier, tierSchema],
+    ['OWNER', entry?.owner, required('')],
+    ['TRIGGER', entry?.trigger, triggerSchema],
+    ['BUSINESS_GOAL', entry?.business_goal, required('')],
+    ['SUCCESS_METRIC', entry?.success_metric, required('')],
   ];
   return Object.fromEntries(
     values.flatMap(([key, current, schema]) => {
@@ -189,7 +193,12 @@ export class BaseActions {
       };
     }
     if (step.status === 'IN_DEVELOPMENT') {
-      const changes = findCatalogChanges(task);
+      // Not the task's own values: a draft already shows what its definition says.
+      const catalog = await readText(path.join(this.workspace.brainPath, CATALOG_FILE));
+      const changes = findCatalogChanges(
+        parseCatalog(catalog ?? '').entries.get(taskId),
+        task.definition ?? '',
+      );
       const development = { task_id: taskId, status };
       return {
         title,

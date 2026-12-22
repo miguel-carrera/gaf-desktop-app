@@ -21,7 +21,7 @@ import type { ConsoleRun } from '../runs/run-manager';
 import { CATALOG_FILE, parseCatalog, type CatalogEntry } from './catalog';
 import { errorMessage, isFile, isFolder, listFolder, readText } from './files';
 import { findUnpublished, isPublished, listLibraries } from './libraries';
-import { findMissingParts, fullVersion } from './definition';
+import { findMissingParts, fullVersion, tierSchema, triggerSchema } from './definition';
 import { findCancelUpdate, findNextSteps, supportsValidated } from './lifecycle';
 import { parseParameters } from './parameters';
 import { parseManifest, parseTaskDefinition, type TaskDefinition } from './task-files';
@@ -48,6 +48,32 @@ interface TaskFolder {
 }
 
 /** Reads a base-tier workspace: flat files in the Brain and the automations library. */
+/**
+ * What the definition says about a draft. The catalog only follows when the user approves it, so
+ * until then it can still say "TODO".
+ */
+function draftValues(
+  status: string,
+  definition: TaskDefinition | undefined,
+): Partial<
+  Pick<TaskSummary, 'owner' | 'businessGoal' | 'successMetric' | 'complexityTier' | 'trigger'>
+> {
+  if (!definition || (status !== 'DRAFT' && status !== 'APPROVED')) return {};
+  const field = (key: string) => definition.fields.get(key)?.trim();
+  const owner = field('OWNER');
+  const businessGoal = field('BUSINESS_GOAL');
+  const successMetric = field('SUCCESS_METRIC');
+  const complexityTier = tierSchema.safeParse(field('COMPLEXITY_TIER')).data;
+  const trigger = triggerSchema.safeParse(field('TRIGGER')).data;
+  return {
+    ...(owner && { owner }),
+    ...(businessGoal && { businessGoal }),
+    ...(successMetric && { successMetric }),
+    ...(complexityTier && { complexityTier }),
+    ...(trigger && { trigger }),
+  };
+}
+
 export class BaseAdapter implements TierAdapter {
   readonly #brain: string;
   readonly #library: string;
@@ -279,6 +305,7 @@ export class BaseAdapter implements TierAdapter {
 
   async #readCatalogTask(id: string, entry: CatalogEntry, runs: RunRecord[]): Promise<TaskSummary> {
     const issues: Issue[] = [];
+    let draft: ReturnType<typeof draftValues> = {};
     if (!LIFECYCLE_STATUSES.has(entry.status)) {
       issues.push({
         code: 'unknown-status',
@@ -304,6 +331,7 @@ export class BaseAdapter implements TierAdapter {
       });
     } else {
       const files = await this.#readTaskFolder(folder, entry.location);
+      draft = draftValues(entry.status, files.definition);
       issues.push(
         ...files.issues,
         ...this.#checkDefinitionStatus(entry, files.definition),
@@ -325,6 +353,7 @@ export class BaseAdapter implements TierAdapter {
       ...(entry.registered_at && { registeredAt: entry.registered_at }),
       location: entry.location,
       inCatalog: true,
+      ...draft,
       ...(await this.#productionOf(id)),
       ...summarizeRuns(runs),
       issues,

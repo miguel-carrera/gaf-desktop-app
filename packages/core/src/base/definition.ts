@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /** What a definition must say before the user can approve it. Everything else is optional. */
 const REQUIRED: [key: string, label: string][] = [
   ['OWNER', 'Owner'],
@@ -54,6 +56,9 @@ export function findMissingParts(markdown: string): string[] {
   };
   return [...new Set(REQUIRED.filter(([key]) => isMissing(key)).map(([, label]) => label))];
 }
+
+export const tierSchema = z.enum(['SIMPLE', 'MID_COMPLEX', 'COMPLEX'], 'Choose a complexity.');
+export const triggerSchema = z.enum(['MANUAL', 'SCHEDULE', 'EVENT'], 'Choose a trigger.');
 
 /** Definitions often say 1.0 where the catalog says 1.0.0. */
 export const fullVersion = (version: string): string =>

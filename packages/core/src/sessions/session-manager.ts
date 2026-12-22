@@ -196,7 +196,7 @@ const STATUS_NOTES: Record<string, string> = {
     'and end your turn with the questions that are still open.',
   DRAFT:
     'Phase 1: complete the task’s documents. Only those can be changed now. If the task is already in production, this is an update: raise VERSION. The user approves the definition with ' +
-    '"Approve and start development" on the task’s page.',
+    '"Approve and start development" on the task’s page. That also updates the catalog with the definition’s values. Until then, the catalog can show older ones, such as "TODO". That is normal, so don’t report it as a problem.',
   APPROVED:
     'Only the task’s documents can be changed until the user selects "Approve and start development" on the task’s page.',
   IN_DEVELOPMENT: 'Phase 2 and 3: build, test, and validate the task in Test.',
