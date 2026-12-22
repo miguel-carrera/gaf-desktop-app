@@ -824,6 +824,21 @@ it('starts a session, and passes on the answer to a permission question', async 
   expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
 });
 
+it('says when the system keeps a command inside the workspace', async () => {
+  const requests = session.requests.map((request) => ({ ...request, isConfined: true }));
+  renderApp({
+    ...developer,
+    startSession: () => Promise.resolve('s1'),
+    getSession: () => Promise.resolve({ ...session, requests }),
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Sessions' }));
+  const box = await screen.findByLabelText('What do you want to do?');
+  fireEvent.change(box, { target: { value: 'Fix the report' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
+  const question = await screen.findByRole('region', { name: 'Claude wants to run a command' });
+  expect(question.textContent).toContain('keeps this command inside the workspace');
+});
+
 it.each([
   ['install', { supported: false }, /claude.ai\/install.sh/],
   ['update', { path: '/c', version: '1.0.0', supported: false }, /claude update/],

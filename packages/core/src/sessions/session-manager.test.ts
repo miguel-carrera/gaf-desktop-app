@@ -40,12 +40,12 @@ beforeEach(async () => {
 afterEach(() => rm(folder, { recursive: true, maxRetries: 5 }));
 
 /** Opens a manager in which `script` plays the part of the AI. */
-function open(script: Script, onChange = vi.fn(), lockProduction = false) {
+function open(script: Script, onChange = vi.fn(), confine = false) {
   return SessionManager.open(folder, {
     pluginPath: '/plugin',
     onChange,
     taskActions,
-    lockProduction,
+    confine,
     connect: (request) => {
       calls.push(request);
       const stop = () => stopped.abort();
@@ -550,4 +550,27 @@ describe('a session about a task', () => {
       text: expect.stringContaining(path.join('Production', 'renamer', 'run.js')) as string,
     });
   });
+});
+
+it('refuses files outside the workspace without asking, if the system would block them', async () => {
+  const answers: unknown[] = [];
+  const file = path.join(homedir(), 'gaf-not-in-the-workspace', 'a.txt');
+  const manager = await open(
+    async function* (request) {
+      yield init;
+      answers.push(await ask(request, 'Read', { file_path: file }));
+      answers.push(await ask(request, 'Write', { file_path: file, content: 'x' }, 'tool-2'));
+      yield done;
+    },
+    undefined,
+    true,
+  );
+  const id = await manager.start(workspace, 'Look', turn);
+  await vi.waitFor(() => expect(manager.get(id).status).toBe('idle'));
+  const refused = expect.objectContaining({
+    allow: false,
+    message: expect.stringContaining('copy it into the workspace') as string,
+  }) as unknown;
+  expect(answers).toEqual([refused, refused]);
+  expect(calls[0]?.instructions).toContain('Operation not permitted');
 });

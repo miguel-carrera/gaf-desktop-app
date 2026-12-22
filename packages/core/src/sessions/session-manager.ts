@@ -46,12 +46,14 @@ import {
   type WorkspaceFolders,
 } from './describe-tool';
 import {
-  canLockProduction,
+  canConfine,
   changedFiles,
-  lockedCommand,
+  confinedCommand,
+  type Confinement,
+  isReachable,
   readProduction,
   realPath,
-} from './production-lock';
+} from './confinement';
 
 const DRAFT_NOTICE_MS = 150;
 /** How long the AI gets to stop by itself before it is forced to end. */
@@ -95,6 +97,7 @@ interface PendingRequest {
 
 /** One message from the user, and everything that Claude does until it has answered. */
 interface Turn {
+  limits: Confinement;
   run: AgentRun;
   /** The workspace's folders, also as the AI sees them if they are symbolic links. */
   folders: WorkspaceFolders;
@@ -118,8 +121,8 @@ export interface SessionManagerOptions {
   pluginPath: string;
   /** A session changed. Called at most a few times per second while Claude is writing. */
   onChange?: (session: SessionSummary) => void;
-  /** Whether the system keeps Claude from writing to Production. Tests can turn it off. */
-  lockProduction?: boolean;
+  /** Whether the system keeps Claude inside the workspace. Tests can turn it off. */
+  confine?: boolean;
   /** Makes changes of a task for Claude, after the user allowed them. */
   taskActions: TaskActions;
   /** Runs the AI. Claude Code, unless another one is given. */
@@ -140,7 +143,10 @@ export interface TurnOptions {
 }
 
 /** Tells Claude where things are, so that it doesn't have to search. */
-function workspaceNotes({ brainPath, libraryPath, task }: StoredSession): string {
+function workspaceNotes(
+  { brainPath, libraryPath, task }: StoredSession,
+  isConfined: boolean,
+): string {
   return [
     'You are working in a workspace of the Gitarius Automation Framework (GAF), from GAF Console.',
     `- Automations: ${libraryPath}, with Test/<task-id>, Production/<task-id>, and shared/. This is the current folder.`,
@@ -149,6 +155,11 @@ function workspaceNotes({ brainPath, libraryPath, task }: StoredSession): string
     'Only develop in Test. Production code is locked: it only changes when the user deploys a task. If a task has no copy in Test, tell the user and stop.',
     'Never edit the task catalog, and never run register-task.js, deploy-task.js, or publish-library.js yourself, even if a skill says so. The user deploys and retires tasks and publishes libraries with buttons in GAF Console.',
     'To look at files, use the Read, Glob, and Grep tools, one file at a time. Commands interrupt the user with a question, so only use them for what those tools can’t do.',
+    ...(isConfined
+      ? [
+          'The system keeps you and your commands inside the workspace and the temporary folders. "Operation not permitted" means that something is outside, and the user can’t allow it. Don’t look for a way around it. If you need a file from outside, ask the user to copy it into the workspace. If a task needs files from outside to run, ask the user to run it with the "Run in Test" button.',
+        ]
+      : []),
     'To ask the user something, end your turn with the question.',
     ...(task
       ? [
@@ -214,7 +225,7 @@ export class SessionManager {
   readonly #sessions = new Map<string, StoredSession>();
   readonly #turns = new Map<string, Turn>();
   readonly #connect: Connector;
-  readonly #isLocked: boolean;
+  readonly #isConfined: boolean;
   #limits: PlanLimit[] = [];
   /** The approved definition of each task that Claude has worked on after Phase 1. */
   #definitions: Record<string, string> = {};
@@ -225,7 +236,7 @@ export class SessionManager {
     private readonly options: SessionManagerOptions,
   ) {
     this.#connect = options.connect ?? connectClaude;
-    this.#isLocked = options.lockProduction ?? canLockProduction();
+    this.#isConfined = options.confine ?? canConfine();
   }
 
   static async open(folder: string, options: SessionManagerOptions): Promise<SessionManager> {
@@ -411,7 +422,7 @@ export class SessionManager {
 
   /** The production files before a turn, or nothing if the system already protects them. */
   async #readProduction({ libraryPath }: StoredSession): Promise<Map<string, string> | undefined> {
-    return this.#isLocked ? undefined : readProduction(libraryPath);
+    return this.#isConfined ? undefined : readProduction(libraryPath);
   }
 
   /** Remembers the definition as it was before Claude could change it. */
@@ -473,13 +484,14 @@ export class SessionManager {
       task: session.task,
     };
 
+    const limits = { brainPath, libraryPath, pluginPath: this.options.pluginPath, env };
     const run = this.#connect({
       programPath,
       env,
       cwd: libraryPath,
       otherFolders: [brainPath],
       pluginPath: this.options.pluginPath,
-      instructions: workspaceNotes(session),
+      instructions: workspaceNotes(session, this.#isConfined),
       prompt: task ? withStatus(prompt, task) : prompt,
       conversationId: session.claudeId,
       tools: source
@@ -489,13 +501,14 @@ export class SessionManager {
           })
         : [],
       ask: (call) => this.#ask(session, turn, call),
-      ...(this.#isLocked && {
-        wrapCommand: (program, args) => lockedCommand(libraryPath, program, args),
+      ...(this.#isConfined && {
+        wrapCommand: (program, args) => confinedCommand(limits, program, args),
       }),
     });
     const turn: Turn = {
       run,
       production,
+      limits,
       folders: {
         brain: [brainPath, realPath(brainPath)],
         library: [libraryPath, realPath(libraryPath)],
@@ -649,11 +662,11 @@ export class SessionManager {
     { tool, input }: ToolCall,
   ): Promise<string | undefined> {
     const { task, libraryPath } = session;
-    if (changesProduction(tool, input, turn.folders, this.#isLocked)) {
+    if (changesProduction(tool, input, turn.folders, this.#isConfined)) {
       return (
         'Production code can’t be changed here, and the user can’t allow it. Make the change in ' +
         'Test, and the user deploys it later.' +
-        (this.#isLocked
+        (this.#isConfined
           ? ''
           : ' Commands that name the Production folder are refused too: use the Read, Edit, or Write tool.')
       );
@@ -665,6 +678,16 @@ export class SessionManager {
           ? `Use the ${CONSOLE_SERVER} tools register_task and set_task_status. The user deploys and retires tasks, and publishes libraries.`
           : 'Ask the user to open the task and do it there.')
       );
+    }
+    if (this.#isConfined && !isCommand(tool)) {
+      const isChange = canChangeFiles(tool);
+      const outside = outsidePaths(tool, input, turn.folders);
+      if (outside.some((file) => !isReachable(turn.limits, file, isChange))) {
+        return (
+          'This is outside the workspace, and the user can’t allow it. ' +
+          'If you need the file, ask the user to copy it into the workspace.'
+        );
+      }
     }
     if (!task || !canChangeFiles(tool)) return undefined;
 
@@ -717,7 +740,8 @@ export class SessionManager {
       const cancel = () => answer(false);
       const outside = outsidePaths(tool, input, turn.folders);
       const reason = [
-        outside.length > 0 && `Outside the workspace: ${outside.join(', ')}`,
+        outside.length > 0 &&
+          `Outside the workspace${this.#isConfined && isCommand(tool) ? ', so the system may refuse it' : ''}: ${outside.join(', ')}`,
         placeWarning(tool, input, turn.folders, session.task?.id),
         isCommand(tool) &&
           status !== undefined &&
@@ -727,7 +751,11 @@ export class SessionManager {
         .filter(Boolean)
         .join('\n');
       turn.requests.set(id, {
-        request: { ...describeRequest(id, tool, input, reason), ...preview },
+        request: {
+          ...describeRequest(id, tool, input, reason),
+          isConfined: this.#isConfined,
+          ...preview,
+        },
         answer,
       });
       if (signal.aborted || turn.stoppedByUser) return cancel();

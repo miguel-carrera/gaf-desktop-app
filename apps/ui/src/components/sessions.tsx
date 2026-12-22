@@ -261,7 +261,9 @@ function Permission({ sessionId, request }: { sessionId: string; request: Permis
       ))}
       {request.isCommand && (
         <p className="text-muted-foreground">
-          If you allow a command, it can also reach files outside the workspace.
+          {request.isConfined
+            ? 'Your Mac keeps this command inside the workspace: it can’t open your documents or change your other files. It can still use the internet.'
+            : 'If you allow a command, it can also reach files outside the workspace.'}
         </p>
       )}
       <ErrorText error={answer.error} />

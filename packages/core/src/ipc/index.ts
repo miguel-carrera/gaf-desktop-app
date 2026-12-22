@@ -127,8 +127,9 @@ export interface PermissionRequest {
   details: { label: string; text: string }[];
   /** Why Claude Code asks, if it says so. */
   reason?: string;
-  /** True for commands, which can reach files outside the workspace once they are allowed. */
   isCommand: boolean;
+  /** Whether the system keeps commands inside the workspace. If not, they can reach any file. */
+  isConfined?: boolean;
 }
 
 /** The task that a session is about. */

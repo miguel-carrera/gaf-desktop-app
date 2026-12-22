@@ -2,7 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { PermissionRequest } from '../ipc/index';
 import { resolveInside } from '../paths';
-import { realPath } from './production-lock';
+import { realPath } from './confinement';
 
 type Input = Record<string, unknown>;
 
