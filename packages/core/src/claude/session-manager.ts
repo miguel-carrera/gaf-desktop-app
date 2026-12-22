@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { realpathSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { query, type Options, type Query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -18,6 +17,7 @@ import type {
 } from '../ipc/index';
 import {
   canChangeFiles,
+  changesProduction,
   describeRequest,
   isInside,
   isTaskDocument,
@@ -25,6 +25,13 @@ import {
   summarizeTool,
   type WorkspaceFolders,
 } from './describe-tool';
+import {
+  canLockProduction,
+  changedFiles,
+  readProduction,
+  realPath,
+  spawnLocked,
+} from './production-lock';
 
 const DRAFT_NOTICE_MS = 150;
 /** How long Claude Code gets to stop by itself before it is forced to end. */
@@ -88,6 +95,8 @@ interface Turn {
   abort: AbortController;
   /** The workspace's folders, also as Claude Code sees them if they are symbolic links. */
   folders: WorkspaceFolders;
+  /** The production files before this turn, if the system can't protect them. */
+  production: Map<string, string> | undefined;
   draft: string;
   requests: Map<string, PendingRequest>;
   denied: Set<string>;
@@ -102,6 +111,8 @@ export interface SessionManagerOptions {
   pluginPath: string;
   /** A session changed. Called at most a few times per second while Claude is writing. */
   onChange?: (session: SessionSummary) => void;
+  /** Whether the system keeps Claude from writing to Production. Tests can turn it off. */
+  lockProduction?: boolean;
   /** Stands in for Claude Code in tests. */
   startQuery?: typeof query;
 }
@@ -124,6 +135,7 @@ function workspaceNotes({ brainPath, libraryPath, task }: StoredSession): string
     `- Automations: ${libraryPath}, with Test/<task-id>, Production/<task-id>, and shared/. This is the current folder.`,
     `- Core knowledge (gaf-core-knowledge): ${brainPath}. The task catalog is task-registry/task-catalog.yaml.`,
     'Use the "gaf" skills for GAF work, starting with gaf-workflow-orchestrator.',
+    'Only develop in Test. Production code is locked: it only changes when the user deploys a task. If a task has no copy in Test, tell the user and stop.',
     'Never approve, validate, deploy, or deprecate a task, and never publish a library: the user does that in GAF Console.',
     'To ask the user something, end your turn with the question.',
     ...(task
@@ -177,6 +189,7 @@ export class SessionManager {
   readonly #sessions = new Map<string, StoredSession>();
   readonly #turns = new Map<string, Turn>();
   readonly #startQuery: typeof query;
+  readonly #isLocked: boolean;
   #limits: PlanLimit[] = [];
   /** The approved definition of each task that Claude has worked on after Phase 1. */
   #definitions: Record<string, string> = {};
@@ -187,6 +200,7 @@ export class SessionManager {
     private readonly options: SessionManagerOptions,
   ) {
     this.#startQuery = options.startQuery ?? query;
+    this.#isLocked = options.lockProduction ?? canLockProduction();
   }
 
   static async open(folder: string, options: SessionManagerOptions): Promise<SessionManager> {
@@ -311,14 +325,14 @@ export class SessionManager {
       entries: [],
     };
     await this.#prepareDefinition(session, options.task);
-    this.#runTurn(session, message, options);
+    this.#runTurn(session, message, options, await this.#readProduction(session));
     return session.id;
   }
 
   async send(id: string, message: string, options: TurnOptions): Promise<void> {
     const session = this.#find(id);
     await this.#prepareDefinition(session, options.task);
-    this.#runTurn(session, message, options);
+    this.#runTurn(session, message, options, await this.#readProduction(session));
   }
 
   /** The task that a session is about, so that the caller can look up its current status. */
@@ -355,6 +369,11 @@ export class SessionManager {
     return session;
   }
 
+  /** The production files before a turn, or nothing if the system already protects them. */
+  async #readProduction({ libraryPath }: StoredSession): Promise<Map<string, string> | undefined> {
+    return this.#isLocked ? undefined : readProduction(libraryPath);
+  }
+
   /** Remembers the definition as it was before Claude could change it. */
   async #prepareDefinition(
     { libraryPath }: StoredSession,
@@ -387,7 +406,12 @@ export class SessionManager {
     }
   }
 
-  #runTurn(session: StoredSession, message: string, { claudePath, env, task }: TurnOptions): void {
+  #runTurn(
+    session: StoredSession,
+    message: string,
+    { claudePath, env, task }: TurnOptions,
+    production: Map<string, string> | undefined,
+  ): void {
     const prompt = message.trim();
     if (!prompt) throw new Error('Write a message first.');
     this.#checkFree(session);
@@ -400,6 +424,7 @@ export class SessionManager {
       env,
       abortController: abort,
       pathToClaudeCodeExecutable: claudePath,
+      ...(this.#isLocked && { spawnClaudeCodeProcess: spawnLocked(libraryPath) }),
       plugins: [{ type: 'local', path: this.options.pluginPath }],
       systemPrompt: {
         type: 'preset',
@@ -419,6 +444,7 @@ export class SessionManager {
     const turn: Turn = {
       query: this.#startQuery({ prompt: task ? withStatus(prompt, task) : prompt, options }),
       abort,
+      production,
       folders: {
         brain: [brainPath, realPath(brainPath)],
         library: [libraryPath, realPath(libraryPath)],
@@ -451,6 +477,17 @@ export class SessionManager {
     clearTimeout(turn.notice);
     if (turn.draft) session.entries.push({ kind: 'claude', text: turn.draft });
     endTools(session);
+    if (turn.production) {
+      const changed = changedFiles(turn.production, await readProduction(session.libraryPath));
+      if (changed.length > 0) {
+        const files = changed.slice(0, 10).join('\n');
+        this.#fail(
+          session,
+          turn,
+          `Production files changed while Claude was working. Check them before anyone runs these tasks:\n${files}`,
+        );
+      }
+    }
     this.#turns.delete(session.id);
     session.status = turn.stoppedByUser ? 'stopped' : turn.hasError ? 'failed' : 'idle';
     this.#changed(session);
@@ -554,7 +591,7 @@ export class SessionManager {
     }
   }
 
-  /** Asks the user, unless the change must wait until they approve the task's definition. */
+  /** Asks the user, unless the change is never allowed, or must wait until they approve the task's definition. */
   async #ask(
     session: StoredSession,
     turn: Turn,
@@ -563,6 +600,18 @@ export class SessionManager {
     context: Parameters<NonNullable<Options['canUseTool']>>[2],
   ): ReturnType<NonNullable<Options['canUseTool']>> {
     const { task, libraryPath } = session;
+    if (changesProduction(tool, input, context.blockedPath, turn.folders, this.#isLocked)) {
+      turn.denied.add(context.toolUseID);
+      return {
+        behavior: 'deny',
+        message:
+          'Production code can’t be changed here, and the user can’t allow it. Make the change in ' +
+          'Test, and the user deploys it later.' +
+          (this.#isLocked
+            ? ''
+            : ' Commands that name the Production folder are refused too: use the Read, Edit, or Write tool.'),
+      };
+    }
     const mustWait = async () =>
       task !== undefined &&
       canChangeFiles(tool) &&
@@ -653,14 +702,6 @@ export class SessionManager {
         await rename(`${file}.tmp`, file);
       })
       .catch((error: unknown) => console.error('Saving the session failed:', error));
-  }
-}
-
-function realPath(folder: string): string {
-  try {
-    return realpathSync(folder);
-  } catch {
-    return folder;
   }
 }
 

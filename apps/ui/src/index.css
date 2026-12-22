@@ -16,6 +16,7 @@
   --destructive: oklch(0.55 0.22 27);
   --success: oklch(0.5 0.13 150);
   --warning: oklch(0.5 0.11 70);
+  --production: oklch(0.45 0.17 265);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.55 0 0);
@@ -36,6 +37,7 @@
     --destructive: oklch(0.704 0.191 22);
     --success: oklch(0.76 0.15 150);
     --warning: oklch(0.8 0.13 80);
+    --production: oklch(0.8 0.11 265);
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
     --ring: oklch(0.65 0 0);
@@ -56,6 +58,7 @@
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-production: var(--production);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);

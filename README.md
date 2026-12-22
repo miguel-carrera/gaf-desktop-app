@@ -73,13 +73,18 @@ In developer mode, the app can register tasks, move them through their lifecycle
 
 The scripts need their packages once per workspace: `npm install --prefix <core knowledge folder>/scripts`.
 
+## Running tasks
+
+**Run now** always runs the production version, so it's only shown once a task is deployed. Developers also have **Run in Test**, which runs the task's copy in `Test`.
+
 ## Sessions with Claude
 
 In developer mode, users can work on a task with Claude: they open the task and select Work with Claude. The Sessions screen lists all sessions, and can also start one about the whole workspace. Sessions run the user's own [Claude Code](https://code.claude.com/docs), version 2.1.353 or later, with the user's own sign-in. The app never sees or stores credentials, and it shows whether sessions use a Claude plan or are billed to an API key.
 
 - Claude Code asks before it changes files, runs commands that aren't read-only, or reaches files outside the workspace. The app passes on every question and never answers one itself. An allowed command isn't confined to the workspace.
 - Once a task is past `DRAFT`, a change of its `task-definition.md` in a task's session must be approved in the app. Until then, the app refuses Claude's other changes, and the task can't move to its next lifecycle step. The app compares the file with the last approved text, so one allowed command that changes both the definition and the code is only noticed afterwards. Sessions about the whole workspace don't have this check.
-- The app warns when Claude wants to edit another task, a shared library, the production version, or core knowledge. It can't tell for every command.
+- The app warns when Claude wants to edit another task, a shared library, or core knowledge. It can't tell for every command.
+- Claude can never change the code in `Production`, and the user can't allow it: that code only changes through a deploy. On macOS, Claude Code runs under a system rule (`sandbox-exec`) that also covers every program it starts. Windows has no such rule. There, the app refuses edits in that folder and commands that name it, and reports any production file that changed during a session.
 - Sessions use the GAF skills in `apps/desktop/plugin`. They don't load the user's or the workspace's own Claude Code settings, hooks, `CLAUDE.md` files, or MCP servers.
 - Each session is saved in the `sessions` folder of the app's data folder. Claude Code keeps its own copy, which it needs to continue a session.
 - Only one session at a time can work in a workspace. Closing the window doesn't stop it.

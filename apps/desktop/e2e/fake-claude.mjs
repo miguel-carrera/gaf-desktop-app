@@ -1,5 +1,5 @@
 // Plays the part of Claude Code in end-to-end tests: it asks to write note.txt, and does so only
-// if the app allows it. Asked to change the goal, it first asks to rewrite the task's definition.
+// if the app allows it. Asked to break production, it writes there without asking. Asked to change the goal, it first asks to rewrite the task's definition.
 // It speaks the same line-by-line JSON as the real program.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -81,6 +81,24 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (request.subtype === 'interrupt') process.exit(1);
   } else if (message.type === 'user') {
     send({ type: 'system', subtype: 'init', session_id });
+    if (JSON.stringify(message.message.content).includes('Break production')) {
+      let text = 'Production changed.';
+      try {
+        writeFileSync('Production/daily-sales-summary/run.js', 'broken');
+      } catch (error) {
+        text = `Production refused: ${error.code}`;
+      }
+      say({ type: 'text', text });
+      send({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: text,
+        usage,
+        session_id,
+      });
+      continue;
+    }
     steps = [note];
     if (JSON.stringify(message.message.content).includes('Change the goal')) {
       const definition = path.resolve('Test/invoice-file-renamer/task-definition.md');

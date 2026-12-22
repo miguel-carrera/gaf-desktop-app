@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { PermissionRequest } from '../ipc/index';
 import { resolveInside } from '../paths';
+import { realPath } from './production-lock';
 
 type Input = Record<string, unknown>;
 
@@ -53,6 +54,32 @@ export function isTaskDocument(
   return isInTask && rest.length === 0 && TASK_DOCUMENTS.has(name);
 }
 
+/**
+ * True for a change of the production code, which is only ever made by a deploy. A command can't be
+ * judged by its text, so unless the system locks the folder, any command that names it counts.
+ */
+export function changesProduction(
+  tool: string,
+  input: Input,
+  blockedPath: string | undefined,
+  { library }: WorkspaceFolders,
+  isLocked: boolean,
+): boolean {
+  if (!canChangeFiles(tool)) return false;
+  const isProduction = (file: string) => {
+    const full = path.resolve(library[0] ?? '', file);
+    return [full, realPath(full)].some(
+      (candidate) => libraryParts(candidate, library)?.[0] === 'production',
+    );
+  };
+  const file = fileOf(input);
+  if (file && isProduction(file)) return true;
+  if (isLocked || !COMMAND_TOOLS.has(tool)) return false;
+  if (blockedPath && isProduction(blockedPath)) return true;
+  // NODE_ENV=production isn't the folder.
+  return /(^|[^\w=-])production(?![\w-])/i.test(text(input['command']));
+}
+
 /** What the user should know about the place that Claude wants to change, if it's unusual. */
 export function placeWarning(
   tool: string,
@@ -67,9 +94,6 @@ export function placeWarning(
     return 'This is core knowledge. It should only be changed with the buttons in this app.';
   }
   const [place, id] = libraryParts(file, folders.library) ?? [];
-  if (place === 'production') {
-    return 'This is the production version. It should only change when you deploy the task.';
-  }
   if (place === 'shared') return 'This is a shared library. Other tasks may use it.';
   if (place === 'test' && id && taskId && id !== taskId.toLowerCase()) {
     return `This belongs to another task: ${id}`;

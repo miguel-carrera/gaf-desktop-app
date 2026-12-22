@@ -7,16 +7,16 @@ import type {
 } from '@gaf/console-core/ipc';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowLeft, MessageSquare, Play } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ActionOutcome, PublishLibrary } from '@/components/actions';
 import {
   Empty,
+  EnvironmentLabel,
   Facts,
   IssueList,
   LifecycleBadge,
   QueryView,
   RunStatusLabel,
-  SelectField,
 } from '@/components/common';
 import { Markdown } from '@/components/markdown';
 import { RunList } from '@/components/run-list';
@@ -60,7 +60,7 @@ function Overview({ task, isDeveloper }: { task: TaskDetail; isDeveloper: boolea
             items={[
               ['Task ID', task.id],
               ['Version', task.version],
-              ['Environment', valueLabel(task.environment)],
+              ['Environment', <EnvironmentLabel environment={task.environment} />],
               ['Complexity', task.complexityTier && valueLabel(task.complexityTier)],
               ['Registered', task.registeredAt && registrationDate(task.registeredAt)],
               ['Folder', <span className="break-all">{task.folder}</span>],
@@ -154,45 +154,45 @@ function RunHistory({
   );
 }
 
-function RunButton({
+/** Run now always means production, so it's only shown once the task is deployed. */
+function RunButtons({
   task,
   isDeveloper,
   onStarted,
+  children,
 }: {
   task: TaskDetail;
   isDeveloper: boolean;
   onStarted: (runId: string) => void;
+  /** More buttons for the same row. */
+  children?: ReactNode;
 }) {
-  const environments = task.runnableIn.filter(
-    (environment) => isDeveloper || environment === 'production',
-  );
-  const [chosen, setChosen] = useState<Environment>(task.environment);
-  const environment = environments.includes(chosen) ? chosen : environments[0];
   const start = useMutation({
-    mutationFn: (target: Environment) => window.gaf.startRun(task.id, target),
+    mutationFn: (environment: Environment) => window.gaf.startRun(task.id, environment),
     onSuccess: (runId) => {
       if (runId) onStarted(runId);
     },
   });
-  if (!environment) return null;
+  const canTest = isDeveloper && task.runnableIn.includes('test');
+  const isDeployed = task.runnableIn.includes('production');
 
+  const button = (environment: Environment, label: string, variant?: 'outline') => (
+    <Button variant={variant} disabled={start.isPending} onClick={() => start.mutate(environment)}>
+      <Play aria-hidden />
+      {start.isPending && start.variables === environment ? 'Starting…' : label}
+    </Button>
+  );
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center gap-2">
-        <Button disabled={start.isPending} onClick={() => start.mutate(environment)}>
-          <Play aria-hidden />
-          {start.isPending ? 'Starting…' : 'Run now'}
-        </Button>
-        {environments.length > 1 && (
-          <SelectField
-            label="Run in"
-            value={environment}
-            onChange={(value) => setChosen(value as Environment)}
-            options={environments.map((value) => ({ value, label: `In ${value}` }))}
-          />
-        )}
+      <div className="flex flex-wrap items-center gap-2">
+        {canTest && button('test', 'Run in Test')}
+        {isDeployed && button('production', 'Run now', canTest ? 'outline' : undefined)}
+        {children}
       </div>
-      {task.trigger === 'SCHEDULE' && (
+      {canTest && isDeployed && (
+        <p className="text-muted-foreground text-xs">Run now uses the production version.</p>
+      )}
+      {(canTest || isDeployed) && task.trigger === 'SCHEDULE' && (
         <p className="text-muted-foreground text-xs">
           This app doesn’t run scheduled tasks automatically. You can start them here.
         </p>
@@ -393,22 +393,21 @@ export function TaskDetailScreen({
               {task.name}
               <LifecycleBadge status={task.status} />
             </h1>
-            <div className="flex flex-wrap items-start gap-2">
-              <RunButton
-                task={task}
-                isDeveloper={isDeveloper}
-                onStarted={(started) => {
-                  setOpenRunId(started);
-                  setTab('runs');
-                }}
-              />
+            <RunButtons
+              task={task}
+              isDeveloper={isDeveloper}
+              onStarted={(started) => {
+                setOpenRunId(started);
+                setTab('runs');
+              }}
+            >
               {isDeveloper && task.status !== 'DEPRECATED' && (
                 <Button variant="outline" onClick={() => showTab('sessions')}>
                   <MessageSquare aria-hidden />
                   Work with Claude
                 </Button>
               )}
-            </div>
+            </RunButtons>
             {isDeveloper && (
               <Lifecycle
                 task={task}

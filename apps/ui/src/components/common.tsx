@@ -1,4 +1,4 @@
-import type { Issue, RunStatus } from '@gaf/console-core/ipc';
+import type { Environment, Issue, RunStatus } from '@gaf/console-core/ipc';
 import {
   Check,
   ChevronRight,
@@ -39,6 +39,16 @@ export function LifecycleBadge({ status }: { status: string }) {
   return (
     <span className="bg-secondary rounded-md px-2 py-0.5 text-xs font-normal whitespace-nowrap">
       {valueLabel(status)}
+    </span>
+  );
+}
+
+/** Production stands out, because its runs use the real version of a task. */
+export function EnvironmentLabel({ environment }: { environment: Environment }) {
+  if (environment !== 'production') return valueLabel(environment);
+  return (
+    <span className="bg-production/10 text-production inline-block rounded-md px-1.5 py-0.5 text-xs font-medium">
+      {valueLabel(environment)}
     </span>
   );
 }

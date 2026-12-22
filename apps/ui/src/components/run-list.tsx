@@ -1,9 +1,9 @@
 import type { RunRecord } from '@gaf/console-core/ipc';
 import { useEffect, useRef, useState } from 'react';
-import { Empty, ExpandIcon, Facts, RunStatusLabel } from '@/components/common';
+import { Empty, EnvironmentLabel, ExpandIcon, Facts, RunStatusLabel } from '@/components/common';
 import { Button } from '@/components/ui/button';
 import { RunControls } from '@/components/run-controls';
-import { clockTime, dayLabel, duration, fullTime, valueLabel } from '@/lib/format';
+import { clockTime, dayLabel, duration, fullTime } from '@/lib/format';
 
 const PAGE = 100;
 
@@ -52,7 +52,7 @@ function RunRow({
             {onOpenTask && <span className="block">{run.taskName}</span>}
             {showEnvironment && (
               <span className="text-muted-foreground block text-xs">
-                {valueLabel(run.environment)}
+                <EnvironmentLabel environment={run.environment} />
               </span>
             )}
             {run.errorMessage && (
@@ -79,7 +79,7 @@ function RunRow({
               ['Error', run.errorMessage],
               ['Started', fullTime(run.startedAt)],
               ['Ended', run.endedAt && fullTime(run.endedAt)],
-              ['Environment', valueLabel(run.environment)],
+              ['Environment', <EnvironmentLabel environment={run.environment} />],
               ['Started by', run.agentId],
               ['Log file', run.file && <span className="text-xs break-all">{run.file}</span>],
             ]}

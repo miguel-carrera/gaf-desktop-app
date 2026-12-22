@@ -38,7 +38,7 @@ beforeEach(async () => {
 afterEach(() => rm(folder, { recursive: true, maxRetries: 5 }));
 
 /** Opens a manager in which `script` plays the part of Claude Code. */
-function open(script: Script, onChange = vi.fn()) {
+function open(script: Script, onChange = vi.fn(), lockProduction = false) {
   const startQuery = (({ prompt, options }: { prompt: string; options: Options }) => {
     calls.push({ prompt, options });
     return Object.assign(script(options, prompt), {
@@ -48,7 +48,12 @@ function open(script: Script, onChange = vi.fn()) {
       },
     });
   }) as unknown as typeof query;
-  return SessionManager.open(folder, { pluginPath: '/plugin', onChange, startQuery });
+  return SessionManager.open(folder, {
+    pluginPath: '/plugin',
+    onChange,
+    startQuery,
+    lockProduction,
+  });
 }
 
 const ask = (
@@ -352,7 +357,6 @@ describe('a session about a task', () => {
   it.each([
     ['library/Test/renamer/run.js', undefined],
     ['library/Test/other/run.js', 'another task: other'],
-    ['library/Production/renamer/run.js', 'production version'],
     ['library/shared/utils/a.js', 'shared library'],
     ['brain/task-registry/task-catalog.yaml', 'core knowledge'],
   ])('warns about unusual places: %s', async (file, warning) => {
@@ -366,5 +370,50 @@ describe('a session about a task', () => {
     if (warning) expect(reason).toContain(warning);
     else expect(reason).toBeUndefined();
     await manager.stopAll();
+  });
+
+  it.each([true, false])('never lets production code change (locked: %s)', async (locked) => {
+    const production = path.join(shop.libraryPath, 'Production/renamer/run.js');
+    const write = { file_path: production, content: '' };
+    const answers: unknown[] = [];
+    const manager = await open(
+      async function* (options) {
+        answers.push(await ask(options, 'Write', write));
+        answers.push(await ask(options, 'Edit', { file_path: 'production/new/run.js' }));
+        if (!locked) {
+          for (const command of ['cp a Production/renamer/run.js', 'cd "production"; rm run.js']) {
+            answers.push(await ask(options, 'Bash', { command }));
+          }
+        }
+        // This is about a setting, not the folder, so the user decides.
+        await ask(options, 'Bash', { command: 'NODE_ENV=production node run.js' }, 'fine');
+        yield done;
+      },
+      undefined,
+      locked,
+    );
+    const id = await manager.start(shop, 'Go', { ...turn, task });
+    await vi.waitFor(() => expect(manager.get(id).requests).toHaveLength(1));
+    expect(manager.get(id).requests[0]?.id).toBe('request-fine');
+    expect(answers).toHaveLength(locked ? 2 : 4);
+    for (const answer of answers) expect(answer).toMatchObject({ behavior: 'deny' });
+    expect(calls[0]?.options.spawnClaudeCodeProcess !== undefined).toBe(locked);
+    await manager.stopAll();
+  });
+
+  it('reports production files that changed where the system can’t lock them', async () => {
+    const production = path.join(shop.libraryPath, 'Production', 'renamer');
+    await mkdir(production, { recursive: true });
+    await writeFile(path.join(production, 'run.js'), 'old');
+    const manager = await open(async function* () {
+      await writeFile(path.join(production, 'run.js'), 'changed');
+      yield done;
+    });
+    const id = await manager.start(shop, 'Go', { ...turn, task });
+    await vi.waitFor(() => expect(manager.get(id).status).toBe('failed'));
+    expect(manager.get(id).entries.at(-1)).toMatchObject({
+      kind: 'error',
+      text: expect.stringContaining(path.join('Production', 'renamer', 'run.js')) as string,
+    });
   });
 });

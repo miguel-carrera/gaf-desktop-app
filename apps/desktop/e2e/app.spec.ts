@@ -231,7 +231,10 @@ test('runs and stops tasks, in the background too', async () => {
   // A failure sends a notification that leads to the run.
   await page.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.getByRole('button', { name: 'Invoice File Renamer' }).click();
-  await page.getByRole('button', { name: 'Run now' }).click();
+  // It isn't deployed, so it can only run in Test.
+  await expect(page.getByRole('button', { name: 'Run in Test' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Run in Test' }).click();
   await expect(page.getByLabel('Output')).toContainText('Failed: Input file not found');
   await page.getByRole('button', { name: 'Tasks', exact: true }).click();
   const notifications = () =>
@@ -247,7 +250,7 @@ test('runs and stops tasks, in the background too', async () => {
   // A run survives closing the window, and can be stopped from a new one.
   await page.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.getByRole('button', { name: 'Weekly Returns Report' }).click();
-  await page.getByRole('button', { name: 'Run now' }).click();
+  await page.getByRole('button', { name: 'Run in Test' }).click();
   await expect(page.getByLabel('Output')).toContainText('Starting');
   await page.close();
   const reopened = app.waitForEvent('window');
@@ -438,6 +441,14 @@ test('asks before Claude changes anything', async () => {
     /Write a noteWhole workspace/,
   ]);
   await page.getByRole('button', { name: /Write a note/ }).click();
+
+  // The system keeps Claude Code out of Production, even if it doesn't ask.
+  const code = path.join(libraryPath, 'Production/daily-sales-summary/run.js');
+  const original = await readFile(code, 'utf8');
+  await page.getByLabel('Reply').fill('Break production');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Production refused: EPERM')).toBeVisible();
+  expect(await readFile(code, 'utf8')).toBe(original);
 
   // Quitting asks first while Claude is waiting. Stopping never allows the request.
   await rm(note);

@@ -1,6 +1,8 @@
 import type {
   ActionRecord,
   ChangeKind,
+  Environment,
+  GafApi,
   Registry,
   RunLink,
   RunRecord,
@@ -493,11 +495,7 @@ it('runs a task, shows its output, and stops it', async () => {
     listRuns: () => Promise.resolve(started ? [{ ...active, status }] : []),
   });
   await press('Sales Summary');
-  // Starts in the task's own environment unless the user picks another one.
-  const environment = await screen.findByRole('combobox', { name: 'Run in' });
-  expect((environment as HTMLSelectElement).value).toBe('production');
-  fireEvent.change(environment, { target: { value: 'test' } });
-  await press('Run now');
+  await press('Run in Test');
   expect((await screen.findByLabelText('Output')).textContent).toBe('Read 3 sales');
   expect(startRun).toHaveBeenCalledWith('Sales Summary', 'test');
 
@@ -512,7 +510,22 @@ it('explains why a task can’t start, and offers read-only users only productio
   await press('Sales Summary');
   await press('Run now');
   expect((await screen.findByRole('alert')).textContent).toBe('Node is not installed.');
-  expect(screen.queryByRole('combobox', { name: 'Run in' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Run in Test' })).toBeNull();
+});
+
+it('offers Run now only for a deployed task', async () => {
+  const startRun = vi.fn(() => Promise.resolve(null));
+  let runnableIn: Environment[] = ['test'];
+  const getTask: GafApi['getTask'] = (id) => Promise.resolve({ ...detail(id), runnableIn });
+  renderApp({ ...developer, startRun, getTask });
+  await press('New Report');
+  expect(await screen.findByRole('button', { name: 'Run in Test' })).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
+
+  runnableIn = ['test', 'production'];
+  act(() => notify(['tasks']));
+  await press('Run now');
+  expect(startRun).toHaveBeenCalledWith('New Report', 'production');
 });
 
 it('stays on the overview when the user cancels the start', async () => {
