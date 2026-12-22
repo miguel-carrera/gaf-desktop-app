@@ -2,7 +2,7 @@
 
 A desktop app for creating, governing, and monitoring automations built with the Gitarius Automation Framework (GAF).
 
-**Status:** early development, version 0.1.0. The app shows, runs, and governs tasks in a GAF workspace. Building automations with Claude Code comes later.
+**Status:** early development, version 0.1.0. The app shows, runs, and governs tasks in a GAF workspace. Developers can also work on it with Claude Code. Guided steps for building automations come later.
 
 The Console is a control plane over the existing GAF operations. Changes to the Brain go through the framework's operational scripts, and build work goes through the GAF skills. The Console never writes governed files directly.
 
@@ -69,9 +69,28 @@ The app runs a task with the user's own Node, in the task's folder. It keeps a r
 
 ## Changing tasks
 
-In developer mode, the app can register tasks, move them through their lifecycle, deploy them, and publish shared libraries. It does this only by running the workspace's own scripts in `gaf-core-knowledge/scripts`, and it shows each command for confirmation first. Every change is recorded in `actions.jsonl` in the app's data folder.
+In developer mode, the app can register tasks, move them through their lifecycle, deploy them, and publish shared libraries. It does this only by running the workspace's own scripts in `gaf-core-knowledge/scripts`, and it shows each command for confirmation first. Every such change is recorded in `actions.jsonl` in the app's data folder.
 
 The scripts need their packages once per workspace: `npm install --prefix <core knowledge folder>/scripts`.
+
+## Sessions with Claude
+
+In developer mode, users can work on a task with Claude: they open the task and select Work with Claude. The Sessions screen lists all sessions, and can also start one about the whole workspace. Sessions run the user's own [Claude Code](https://code.claude.com/docs), version 2.1.353 or later, with the user's own sign-in. The app never sees or stores credentials, and it shows whether sessions use a Claude plan or are billed to an API key.
+
+- Claude Code asks before it changes files, runs commands that aren't read-only, or reaches files outside the workspace. The app passes on every question and never answers one itself. An allowed command isn't confined to the workspace.
+- Once a task is past `DRAFT`, a change of its `task-definition.md` in a task's session must be approved in the app. Until then, the app refuses Claude's other changes, and the task can't move to its next lifecycle step. The app compares the file with the last approved text, so one allowed command that changes both the definition and the code is only noticed afterwards. Sessions about the whole workspace don't have this check.
+- The app warns when Claude wants to edit another task, a shared library, the production version, or core knowledge. It can't tell for every command.
+- Sessions use the GAF skills in `apps/desktop/plugin`. They don't load the user's or the workspace's own Claude Code settings, hooks, `CLAUDE.md` files, or MCP servers.
+- Each session is saved in the `sessions` folder of the app's data folder. Claude Code keeps its own copy, which it needs to continue a session.
+- Only one session at a time can work in a workspace. Closing the window doesn't stop it.
+
+To update the skills, build `gaf-plugin`, delete `apps/desktop/plugin`, and unpack the new version:
+
+```bash
+unzip ../gaf-plugin/dist/gaf.plugin -x README.md -d apps/desktop/plugin
+```
+
+The app includes the Claude Agent SDK, which is covered by [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) and not by this repository's license.
 
 ## Modes
 
@@ -81,10 +100,10 @@ The app reads `config.json` from its data folder when it starts. The Workspaces 
 { "mode": "readonly" }
 ```
 
-| Mode        | What the user can do                                          |
-| ----------- | ------------------------------------------------------------- |
-| `readonly`  | View production tasks and run them                            |
-| `developer` | View and run every task, and create, change, and deploy tasks |
+| Mode        | What the user can do                                                      |
+| ----------- | ------------------------------------------------------------------------- |
+| `readonly`  | View production tasks and run them                                        |
+| `developer` | View and run every task, create, change, and deploy tasks, and use Claude |
 
 The mode can only be changed in this file, not in the app. It is meant to be set when the app is installed: the Windows installer asks for it, and on a Mac the file is put in place before the first start. Restart the app after changing the file. If the file has a mistake, the app uses read-only mode and shows the problem.
 

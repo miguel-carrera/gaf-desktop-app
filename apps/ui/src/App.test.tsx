@@ -4,6 +4,7 @@ import type {
   Registry,
   RunLink,
   RunRecord,
+  SessionDetail,
   TaskDetail,
   TaskSummary,
   WorkspaceState,
@@ -108,6 +109,8 @@ const registry: Registry = {
 
 let openRun: (link: RunLink) => void;
 let notify: (kinds: ChangeKind[]) => void;
+let openSession: (id: string) => void;
+let sessionChanged: (id: string) => void;
 
 function renderApp(api: Partial<Window['gaf']> = {}) {
   window.gaf = {
@@ -139,6 +142,23 @@ function renderApp(api: Partial<Window['gaf']> = {}) {
       openRun = callback;
       return () => undefined;
     },
+    getClaude: () =>
+      Promise.resolve({
+        path: '/bin/claude',
+        version: '2.1.354',
+        supported: true,
+        payment: { kind: 'plan', plan: 'pro' },
+      }),
+    listSessions: () => Promise.resolve({ sessions: [], limits: [] }),
+    getDefinitionChange: () => Promise.resolve(null),
+    onSessionChanged: (callback) => {
+      sessionChanged = callback;
+      return () => undefined;
+    },
+    onOpenSession: (callback) => {
+      openSession = callback;
+      return () => undefined;
+    },
     onWorkspaceChanged: (callback) => {
       notify = callback;
       return () => undefined;
@@ -165,6 +185,13 @@ const shownTasks = async () => {
 
 // jsdom has no layout, so it doesn't implement scrolling.
 Element.prototype.scrollIntoView = vi.fn();
+vi.stubGlobal(
+  'IntersectionObserver',
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
 
 afterEach(() => {
   cleanup();
@@ -635,4 +662,124 @@ it('publishes a library and lists the changes', async () => {
   await press('Changes');
   expect(await screen.findByText('Approve New Report')).toBeDefined();
   expect(screen.getByText('{ "status": "APPROVED" }')).toBeDefined();
+});
+
+const session: SessionDetail = {
+  id: 's1',
+  title: 'Fix the report',
+  status: 'waiting',
+  startedAt: '2026-12-21T12:00:00Z',
+  updatedAt: '2026-12-21T12:00:00Z',
+  entries: [
+    { kind: 'user', text: 'Fix the report' },
+    { kind: 'tool', id: 't', name: 'Bash', summary: 'npm test', state: 'running' },
+  ],
+  draft: '',
+  requests: [
+    {
+      id: 'r1',
+      tool: 'Bash',
+      details: [{ label: 'Command', text: 'npm test' }],
+      isCommand: true,
+    },
+  ],
+  tokens: 1200,
+};
+
+it('starts a session, and passes on the answer to a permission question', async () => {
+  let current = session;
+  const startSession = vi.fn(() => Promise.resolve('s1'));
+  const answerRequest = vi.fn(() => Promise.resolve());
+  const getSession = () => Promise.resolve(current);
+  renderApp({ ...developer, startSession, answerRequest, getSession });
+  fireEvent.click(await screen.findByRole('button', { name: 'Sessions' }));
+  expect(await screen.findByText(/signed in with your Pro plan/)).toBeDefined();
+
+  const box = screen.getByLabelText('What do you want to do?');
+  fireEvent.change(box, { target: { value: 'Fix the report' } });
+  fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+  expect(startSession).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
+
+  const question = await screen.findByRole('region', { name: 'Claude wants to run a command' });
+  expect(startSession).toHaveBeenCalledWith('Fix the report', undefined);
+  expect(question.textContent).toContain('npm test');
+  expect(question.textContent).toContain('outside the workspace');
+  expect(answerRequest).not.toHaveBeenCalled();
+  fireEvent.click(within(question).getByRole('button', { name: 'Don’t allow' }));
+  await vi.waitFor(() => expect(answerRequest).toHaveBeenCalledWith('s1', 'r1', false));
+
+  current = { ...session, status: 'idle', requests: [], entries: [{ kind: 'claude', text: 'OK' }] };
+  act(() => sessionChanged('s1'));
+  expect(await screen.findByLabelText('Reply')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+});
+
+it.each([
+  ['install', { supported: false }, /claude.ai\/install.sh/],
+  ['update', { path: '/c', version: '1.0.0', supported: false }, /claude update/],
+  ['sign in', { path: '/c', version: '9.0.0', supported: true }, /claude auth login/],
+])('explains how to %s, and offers no session until then', async (_step, claude, command) => {
+  renderApp({ ...developer, getClaude: () => Promise.resolve(claude) });
+  fireEvent.click(await screen.findByRole('button', { name: 'Sessions' }));
+  expect((await screen.findAllByText(command)).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('button', { name: 'Start session' })).toBeNull();
+});
+
+it('warns that an API key is billed', async () => {
+  const payment = { kind: 'api-key', source: 'ANTHROPIC_API_KEY' } as const;
+  const claude = { path: '/c', version: '9.0.0', supported: true, payment };
+  renderApp({ ...developer, getClaude: () => Promise.resolve(claude) });
+  fireEvent.click(await screen.findByRole('button', { name: 'Sessions' }));
+  expect(await screen.findByText(/billed to that key/)).toBeDefined();
+});
+
+it('opens the session of a notification, and hides sessions in read-only mode', async () => {
+  renderApp({ ...developer, getSession: () => Promise.resolve(session) });
+  await screen.findByRole('table');
+  act(() => openSession('s1'));
+  expect(await screen.findByRole('heading', { name: 'Fix the report' })).toBeDefined();
+  cleanup();
+  renderApp();
+  await screen.findByRole('table');
+  expect(screen.queryByRole('button', { name: 'Sessions' })).toBeNull();
+});
+
+it('works on a task with Claude, and asks to approve a changed definition', async () => {
+  const about = { id: 'New Report', name: 'New Report' };
+  const finished: SessionDetail = { ...session, task: about, status: 'idle', requests: [] };
+  const startSession = vi.fn(() => Promise.resolve('s1'));
+  const approveDefinition = vi.fn(() => Promise.resolve());
+  renderApp({
+    ...developer,
+    startSession,
+    approveDefinition,
+    getSession: () => Promise.resolve(finished),
+    listSessions: () =>
+      Promise.resolve({
+        sessions: [finished, { ...finished, id: 's2', title: 'Other', task: undefined }],
+        limits: [],
+      } as never),
+    getDefinitionChange: () =>
+      Promise.resolve({ before: 'Goal\nList names', after: 'Goal\nCopy files' }),
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'New Report' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Work with Claude' }));
+  // Only this task's sessions are listed.
+  expect(await screen.findByRole('button', { name: /Fix the report/ })).toBeDefined();
+  expect(screen.queryByRole('button', { name: /Other/ })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Review the task' }));
+  expect(startSession).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
+  const card = await screen.findByRole('region', { name: 'New definition' });
+  expect(startSession).toHaveBeenCalledWith(
+    expect.stringContaining('What does this task do'),
+    'New Report',
+  );
+  expect(card.textContent).toContain('Removed: List names');
+  expect(card.textContent).toContain('Added: Copy files');
+  expect(approveDefinition).not.toHaveBeenCalled();
+  fireEvent.click(within(card).getByRole('button', { name: 'Approve and continue' }));
+  await vi.waitFor(() => expect(approveDefinition).toHaveBeenCalledWith('s1', 'Goal\nCopy files'));
 });

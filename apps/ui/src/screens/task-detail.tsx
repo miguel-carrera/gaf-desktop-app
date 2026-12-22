@@ -6,7 +6,7 @@ import type {
   TaskSummary,
 } from '@gaf/console-core/ipc';
 import { useMutation } from '@tanstack/react-query';
-import { ArrowLeft, Play } from 'lucide-react';
+import { ArrowLeft, MessageSquare, Play } from 'lucide-react';
 import { useState } from 'react';
 import { ActionOutcome, PublishLibrary } from '@/components/actions';
 import {
@@ -20,10 +20,11 @@ import {
 } from '@/components/common';
 import { Markdown } from '@/components/markdown';
 import { RunList } from '@/components/run-list';
+import { SessionList, SessionStarter, SessionView, type Suggestion } from '@/components/sessions';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { errorText, fullTime, successRate, valueLabel } from '@/lib/format';
-import { useAction, useLibraries, useRuns, useTask } from '@/queries';
+import { useAction, useLibraries, useRuns, useSessions, useTask } from '@/queries';
 
 /** The catalog can hold a time, a plain date, or other text. Only a time needs formatting. */
 const registrationDate = (value: string) =>
@@ -269,6 +270,90 @@ function Lifecycle({
   );
 }
 
+/** What the user may want from Claude, given where the task is in its lifecycle. */
+function suggestionsFor({ status, lastRun }: TaskDetail): Suggestion[] {
+  const review = {
+    label: 'Review the task',
+    message: 'What does this task do, and what is unclear or missing? Don’t change anything yet.',
+  };
+  switch (status) {
+    case 'DRAFT':
+      return [
+        review,
+        {
+          label: 'Complete the definition',
+          message: 'Help me complete the task’s definition. Ask me about anything that is missing.',
+        },
+      ];
+    case 'APPROVED':
+      return [
+        review,
+        {
+          label: 'Plan the work',
+          message: 'Make a plan for building this task. Don’t change anything yet.',
+        },
+      ];
+    case 'IN_DEVELOPMENT': {
+      const hasFailed = lastRun?.status === 'failed' || lastRun?.status === 'interrupted';
+      return [
+        review,
+        {
+          label: 'Continue building',
+          message:
+            'Continue building this task. Ask me first about anything the definition leaves open.',
+        },
+        ...(hasFailed
+          ? [
+              {
+                label: 'Fix the last failed run',
+                message: `The last run failed${lastRun.errorMessage ? ` with: ${lastRun.errorMessage}` : ''}. Find out why, and suggest a fix.`,
+              },
+            ]
+          : []),
+        {
+          label: 'Run the validation checks',
+          message:
+            'Go through the Phase 3 validation checklist, and show me the result of each check.',
+        },
+      ];
+    }
+    case 'VALIDATED':
+      return [
+        {
+          label: 'Check before deploying',
+          message: 'Is this task ready to deploy? Give me a GO or NO-GO with the reasons.',
+        },
+      ];
+    default:
+      return [review];
+  }
+}
+
+function TaskSessions({ workspaceId, task }: { workspaceId: string; task: TaskDetail }) {
+  const query = useSessions(workspaceId);
+  const [sessionId, setSessionId] = useState<string>();
+  if (sessionId) {
+    return <SessionView key={sessionId} id={sessionId} onBack={() => setSessionId(undefined)} />;
+  }
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <SessionStarter
+        taskId={task.id}
+        suggestions={suggestionsFor(task)}
+        onStarted={setSessionId}
+      />
+      <QueryView query={query} loading="Reading sessions…" failed="The sessions can’t be shown">
+        {({ sessions }) => (
+          <SessionList
+            sessions={sessions.filter((session) => session.task?.id === task.id)}
+            onOpen={setSessionId}
+          />
+        )}
+      </QueryView>
+    </div>
+  );
+}
+
 export function TaskDetailScreen({
   workspaceId,
   taskId,
@@ -288,6 +373,12 @@ export function TaskDetailScreen({
   const query = useTask(workspaceId, taskId);
   const [openRunId, setOpenRunId] = useState(runId);
   const [tab, setTab] = useState(runId ? 'runs' : 'overview');
+  // Looking for Claude Code starts programs, so it waits until the user opens the tab.
+  const [hasOpenedSessions, setHasOpenedSessions] = useState(false);
+  const showTab = (value: string) => {
+    setTab(value);
+    if (value === 'sessions') setHasOpenedSessions(true);
+  };
   const isDeveloper = mode === 'developer';
   return (
     <div className="space-y-4">
@@ -302,14 +393,22 @@ export function TaskDetailScreen({
               {task.name}
               <LifecycleBadge status={task.status} />
             </h1>
-            <RunButton
-              task={task}
-              isDeveloper={isDeveloper}
-              onStarted={(started) => {
-                setOpenRunId(started);
-                setTab('runs');
-              }}
-            />
+            <div className="flex flex-wrap items-start gap-2">
+              <RunButton
+                task={task}
+                isDeveloper={isDeveloper}
+                onStarted={(started) => {
+                  setOpenRunId(started);
+                  setTab('runs');
+                }}
+              />
+              {isDeveloper && task.status !== 'DEPRECATED' && (
+                <Button variant="outline" onClick={() => showTab('sessions')}>
+                  <MessageSquare aria-hidden />
+                  Work with Claude
+                </Button>
+              )}
+            </div>
             {isDeveloper && (
               <Lifecycle
                 task={task}
@@ -322,11 +421,12 @@ export function TaskDetailScreen({
                 <IssueList issues={task.issues} explain />
               </section>
             )}
-            <Tabs value={tab} onValueChange={setTab}>
+            <Tabs value={tab} onValueChange={showTab}>
               <TabsList aria-label="Task">
                 <TabsTrigger value="overview">Overview</TabsTrigger>
                 <TabsTrigger value="runs">Run history</TabsTrigger>
                 <TabsTrigger value="documentation">Documentation</TabsTrigger>
+                {isDeveloper && <TabsTrigger value="sessions">Sessions</TabsTrigger>}
               </TabsList>
               <TabsContent value="overview">
                 <Overview task={task} isDeveloper={isDeveloper} />
@@ -342,6 +442,12 @@ export function TaskDetailScreen({
               <TabsContent value="documentation">
                 <Documentation task={task} />
               </TabsContent>
+              {isDeveloper && hasOpenedSessions && (
+                // Kept while another tab is shown, so that an unsent message isn't lost.
+                <TabsContent value="sessions" forceMount className="data-[state=inactive]:hidden">
+                  <TaskSessions workspaceId={workspaceId} task={task} />
+                </TabsContent>
+              )}
             </Tabs>
           </>
         )}

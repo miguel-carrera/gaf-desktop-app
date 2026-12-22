@@ -50,6 +50,41 @@ export function useChooseNode() {
   });
 }
 
+export const useClaude = () =>
+  useQuery({ queryKey: ['claude'], queryFn: () => window.gaf.getClaude() });
+
+export function useChooseClaude() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => window.gaf.chooseClaude(),
+    onSuccess: (claude) => client.setQueryData(['claude'], claude),
+  });
+}
+
+export const useSessions = (workspaceId: string) =>
+  useQuery({ queryKey: ['sessions', workspaceId], queryFn: () => window.gaf.listSessions() });
+
+export const useSession = (id: string) =>
+  useQuery({ queryKey: ['sessions', 'detail', id], queryFn: () => window.gaf.getSession(id) });
+
+export const useDefinitionChange = (sessionId: string) =>
+  useQuery({
+    queryKey: ['sessions', 'definition', sessionId],
+    queryFn: () => window.gaf.getDefinitionChange(sessionId),
+  });
+
+/** Reloads sessions while Claude works in them. */
+export function useSessionChanges() {
+  const client = useQueryClient();
+  useEffect(
+    () =>
+      window.gaf.onSessionChanged(() => {
+        void client.invalidateQueries({ queryKey: ['sessions'] });
+      }),
+    [client],
+  );
+}
+
 export const useRegistry = (workspaceId: string) =>
   useQuery({ queryKey: ['registry', workspaceId], queryFn: () => window.gaf.getRegistry() });
 

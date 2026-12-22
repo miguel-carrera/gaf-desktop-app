@@ -3,12 +3,13 @@ import { Activity, useEffect, useState, type ReactNode } from 'react';
 import { Sidebar, type View } from '@/components/sidebar';
 import { Button } from '@/components/ui/button';
 import { errorText } from '@/lib/format';
-import { useConfig, useWorkspaceChanges, useWorkspaces } from '@/queries';
+import { useConfig, useSessionChanges, useWorkspaceChanges, useWorkspaces } from '@/queries';
 import { ActionsScreen } from '@/screens/actions';
 import { LifecycleScreen } from '@/screens/lifecycle';
 import { RegisterTaskScreen } from '@/screens/register-task';
 import { RegistryScreen } from '@/screens/registry';
 import { RunsScreen } from '@/screens/runs';
+import { SessionsScreen } from '@/screens/sessions';
 import { TaskDetailScreen } from '@/screens/task-detail';
 import { TasksScreen } from '@/screens/tasks';
 import { WorkspacesScreen } from '@/screens/workspaces';
@@ -29,6 +30,11 @@ function initialTask(): OpenTask | undefined {
   return taskId && runId ? { taskId, runId } : undefined;
 }
 
+/** Reads the session that a notification opened this window for. */
+function initialSession(): string | undefined {
+  return new URLSearchParams(window.location.hash.slice(1)).get('sessionId') ?? undefined;
+}
+
 /** Keeps a screen's filters and scroll position while another screen is shown. */
 function Screen({ visible, children }: { visible: boolean; children: ReactNode }) {
   return (
@@ -47,6 +53,8 @@ function WorkspaceScreens({
   onOpenTask,
   onCloseTask,
   onRegister,
+  sessionId,
+  onOpenSession,
 }: {
   workspaceId: string;
   mode: AppMode;
@@ -56,6 +64,8 @@ function WorkspaceScreens({
   onOpenTask: (taskId: string, runId?: string) => void;
   onCloseTask: () => void;
   onRegister: (registering: Registering | undefined) => void;
+  sessionId: string | undefined;
+  onOpenSession: (sessionId: string | undefined) => void;
 }) {
   const shared = { workspaceId, mode, onOpenTask };
   const isVisible = (target: View) => view === target && !task && !registering;
@@ -77,6 +87,14 @@ function WorkspaceScreens({
           </Screen>
           <Screen visible={isVisible('actions')}>
             <ActionsScreen workspaceId={workspaceId} />
+          </Screen>
+          <Screen visible={isVisible('sessions')}>
+            <SessionsScreen
+              workspaceId={workspaceId}
+              sessionId={sessionId}
+              onOpenSession={onOpenSession}
+              onOpenTask={onOpenTask}
+            />
           </Screen>
         </>
       )}
@@ -108,10 +126,12 @@ function WorkspaceScreens({
 export function App() {
   const config = useConfig();
   const workspaces = useWorkspaces();
-  const [view, setView] = useState<View>('tasks');
+  const [view, setView] = useState<View>(() => (initialSession() ? 'sessions' : 'tasks'));
+  const [sessionId, setSessionId] = useState(initialSession);
   // A task opens on top of the current screen, so Back returns to where the user was.
   const [task, setTask] = useState(initialTask);
   useWorkspaceChanges();
+  useSessionChanges();
   const [registering, setRegistering] = useState<Registering>();
   const openTask = (link: OpenTask) => {
     setRegistering(undefined);
@@ -122,6 +142,17 @@ export function App() {
       window.gaf.onOpenRun((link) => {
         setRegistering(undefined);
         setTask(link);
+      }),
+    [],
+  );
+
+  useEffect(
+    () =>
+      window.gaf.onOpenSession((id) => {
+        setView('sessions');
+        setRegistering(undefined);
+        setTask(undefined);
+        setSessionId(id);
       }),
     [],
   );
@@ -184,6 +215,8 @@ export function App() {
               onRegister={setRegistering}
               onOpenTask={(taskId, runId) => openTask({ taskId, ...(runId && { runId }) })}
               onCloseTask={() => setTask(undefined)}
+              sessionId={sessionId}
+              onOpenSession={setSessionId}
             />
           )}
           {(!active || (view === 'workspaces' && !task && !registering)) && (
@@ -191,7 +224,10 @@ export function App() {
               <WorkspacesScreen
                 state={workspaces.data}
                 config={config.data}
-                onOpened={() => navigate('tasks')}
+                onOpened={() => {
+                  setSessionId(undefined);
+                  navigate('tasks');
+                }}
               />
             </Screen>
           )}

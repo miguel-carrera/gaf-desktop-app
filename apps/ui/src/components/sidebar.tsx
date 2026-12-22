@@ -1,9 +1,20 @@
 import type { AppMode, Workspace } from '@gaf/console-core/ipc';
-import { Clock, Columns3, Database, FolderOpen, History, List, Lock, Wrench } from 'lucide-react';
+import {
+  Clock,
+  Columns3,
+  Database,
+  FolderOpen,
+  History,
+  List,
+  Lock,
+  MessageSquare,
+  Wrench,
+} from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
-export type View = 'tasks' | 'runs' | 'lifecycle' | 'registry' | 'actions' | 'workspaces';
+export type View =
+  'tasks' | 'runs' | 'lifecycle' | 'registry' | 'actions' | 'sessions' | 'workspaces';
 
 const NAVIGATION = [
   { view: 'tasks', label: 'Tasks', Icon: List },
@@ -11,6 +22,7 @@ const NAVIGATION = [
   { view: 'lifecycle', label: 'Lifecycle', Icon: Columns3, developerOnly: true },
   { view: 'registry', label: 'Registry', Icon: Database, developerOnly: true },
   { view: 'actions', label: 'Changes', Icon: History, developerOnly: true },
+  { view: 'sessions', label: 'Sessions', Icon: MessageSquare, developerOnly: true },
 ] as const;
 
 function NavButton({

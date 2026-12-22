@@ -42,8 +42,10 @@ describe('content security policy', () => {
 
 describe('isChannelAllowed', () => {
   it('allows changes to the workspace only in developer mode', () => {
-    expect(isChannelAllowed('actions:advance', 'readonly')).toBe(false);
-    expect(isChannelAllowed('actions:advance', 'developer')).toBe(true);
+    for (const channel of ['actions:advance', 'claude:get', 'sessions:start'] as const) {
+      expect(isChannelAllowed(channel, 'readonly')).toBe(false);
+      expect(isChannelAllowed(channel, 'developer')).toBe(true);
+    }
     expect(isChannelAllowed('runs:start', 'readonly')).toBe(true);
   });
 });

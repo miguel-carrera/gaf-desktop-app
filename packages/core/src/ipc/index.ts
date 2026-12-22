@@ -48,15 +48,106 @@ export interface WorkspaceState {
   activeWorkspaceId?: string;
 }
 
-export type NodeSource = 'saved' | 'path' | 'shell' | 'common';
+/** Where a program was found. */
+export type ProgramSource = 'saved' | 'path' | 'shell' | 'common';
 
 /** The Node that runs scripts and tasks. Without a path, none was found. */
 export interface NodeInfo {
   path?: string;
   version?: string;
-  source?: NodeSource;
+  source?: ProgramSource;
   supported: boolean;
   problem?: string;
+}
+
+/** Who pays for what Claude does. */
+export type ClaudePayment =
+  | { kind: 'plan'; plan?: string }
+  | { kind: 'api-key'; source?: string }
+  | { kind: 'provider'; provider: string }
+  | { kind: 'unknown' };
+
+/** The user's own Claude Code. Without a path, none was found. */
+export interface ClaudeInfo {
+  path?: string;
+  version?: string;
+  source?: ProgramSource;
+  supported: boolean;
+  /** How the user is signed in. Absent if they aren't. */
+  payment?: ClaudePayment;
+  problem?: string;
+}
+
+/** One part of the user's plan limits. */
+export interface PlanLimit {
+  period: 'five-hour' | 'seven-day';
+  usedPercent: number;
+  resetsAt?: string;
+}
+
+/**
+ * - working: Claude is busy
+ * - waiting: Claude needs an answer to a permission question
+ * - idle: Claude finished, and the user can reply
+ * - stopped: the user stopped Claude, or the app closed before it finished
+ * - failed: Claude couldn't continue
+ */
+export type SessionStatus = 'working' | 'waiting' | 'idle' | 'stopped' | 'failed';
+
+export type SessionEntry =
+  | { kind: 'user' | 'claude' | 'error'; text: string }
+  | { kind: 'tool'; id: string; name: string; summary: string; state: ToolState };
+
+export type ToolState = 'running' | 'done' | 'failed' | 'denied';
+
+/** Something that Claude may only do if the user allows it. */
+export interface PermissionRequest {
+  id: string;
+  tool: string;
+  /** The file it's about, if any. */
+  file?: string;
+  /** Everything that Claude wants to do, unshortened. */
+  details: { label: string; text: string }[];
+  /** Why Claude Code asks, if it says so. */
+  reason?: string;
+  /** True for commands, which can reach files outside the workspace once they are allowed. */
+  isCommand: boolean;
+}
+
+/** The task that a session is about. */
+export interface SessionTask {
+  id: string;
+  name: string;
+}
+
+export interface SessionSummary {
+  id: string;
+  /** Absent for a session about the whole workspace. */
+  task?: SessionTask;
+  title: string;
+  status: SessionStatus;
+  startedAt: string;
+  updatedAt: string;
+}
+
+export interface SessionDetail extends SessionSummary {
+  entries: SessionEntry[];
+  /** What Claude is writing right now. */
+  draft: string;
+  requests: PermissionRequest[];
+  tokens: number;
+}
+
+/** A task definition that no longer says what the user approved. */
+export interface DefinitionChange {
+  before: string;
+  after: string;
+}
+
+export interface SessionList {
+  sessions: SessionSummary[];
+  /** From the last session that reported them. Empty until then, or without a plan. */
+  limits: PlanLimit[];
 }
 
 /** A run to show on its task's page. */
@@ -91,6 +182,17 @@ export interface IpcContract {
     args: [category: string, name: string, bump: VersionBump];
     result: ActionRecord | null;
   };
+  // Developer mode only, like the actions.
+  'claude:get': { args: []; result: ClaudeInfo };
+  'claude:choose': { args: []; result: ClaudeInfo };
+  'sessions:list': { args: []; result: SessionList };
+  'sessions:get': { args: [id: string]; result: SessionDetail };
+  'sessions:start': { args: [message: string, taskId?: string]; result: string };
+  'sessions:definition': { args: [id: string]; result: DefinitionChange | null };
+  'sessions:approve-definition': { args: [id: string, definition: string]; result: void };
+  'sessions:send': { args: [id: string, message: string]; result: void };
+  'sessions:answer': { args: [id: string, requestId: string, allow: boolean]; result: void };
+  'sessions:stop': { args: [id: string]; result: void };
   'node:get': { args: []; result: NodeInfo };
   'node:choose': { args: []; result: NodeInfo };
 }
@@ -106,6 +208,10 @@ export interface IpcEvents {
   'run:output': string;
   /** The user chose a notification about this run. */
   'run:open': RunLink;
+  /** The session that changed. */
+  'session:changed': string;
+  /** The user chose a notification about this session. */
+  'session:open': string;
 }
 
 /** The API that the preload exposes to the UI as `window.gaf`. */
@@ -148,6 +254,26 @@ export interface GafApi {
   /** Moves a task to its next status. `status` must be the one in the task's `nextStep`. */
   advanceTask(taskId: string, status: string): Promise<ActionRecord | null>;
   publishLibrary(category: string, name: string, bump: VersionBump): Promise<ActionRecord | null>;
+
+  /** Finds the user's Claude Code and how they are signed in. */
+  getClaude(): Promise<ClaudeInfo>;
+  /** Opens a file picker for the Claude Code program, and remembers the choice. */
+  chooseClaude(): Promise<ClaudeInfo>;
+  /** Claude sessions in the active workspace, newest first. */
+  listSessions(): Promise<SessionList>;
+  getSession(id: string): Promise<SessionDetail>;
+  /** Starts a session about a task, or about the whole active workspace, and returns its ID. */
+  startSession(message: string, taskId?: string): Promise<string>;
+  /** What changed in the session's task definition since the user approved it, if anything. */
+  getDefinitionChange(id: string): Promise<DefinitionChange | null>;
+  /** Approves exactly this text as the new definition, and lets Claude continue. */
+  approveDefinition(id: string, definition: string): Promise<void>;
+  /** Continues a session that isn't working. */
+  sendToSession(id: string, message: string): Promise<void>;
+  answerRequest(id: string, requestId: string, allow: boolean): Promise<void>;
+  stopSession(id: string): Promise<void>;
+  onSessionChanged(callback: (id: string) => void): () => void;
+  onOpenSession(callback: (id: string) => void): () => void;
 
   /** Calls back after the active workspace's files change. Returns a function that stops this. */
   onWorkspaceChanged(callback: (kinds: ChangeKind[]) => void): () => void;

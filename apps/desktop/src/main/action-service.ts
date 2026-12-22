@@ -8,6 +8,7 @@ import {
   type ActionLog,
   type PlannedAction,
   type RunManager,
+  type SessionManager,
 } from '@gaf/console-core';
 import type { ActionRecord, TaskRegistration, VersionBump } from '@gaf/console-core/ipc';
 import { confirm } from './run-service';
@@ -21,6 +22,7 @@ export class ActionService {
     private readonly log: ActionLog,
     private readonly workspaces: WorkspaceService,
     private readonly runs: RunManager,
+    private readonly sessions: SessionManager,
     private readonly onChange: () => void,
   ) {}
 
@@ -36,6 +38,7 @@ export class ActionService {
     return this.#perform(async (actions) => {
       const action = await actions.advance(taskId, status);
       const { libraryPath } = this.workspaces.active;
+      await this.sessions.checkAdvance(libraryPath, taskId);
       const isRunning = this.runs.active.some(
         (run) =>
           run.libraryPath === libraryPath &&

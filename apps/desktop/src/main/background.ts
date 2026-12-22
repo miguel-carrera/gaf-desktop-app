@@ -1,4 +1,3 @@
-import type { RunManager } from '@gaf/console-core';
 import { app, BrowserWindow, Menu, nativeImage, Tray } from 'electron';
 import { confirm } from './run-service';
 
@@ -19,8 +18,15 @@ function trayIcon() {
   return icon;
 }
 
+/** Something that goes on while the window is closed. */
+export interface BackgroundWork {
+  /** One name for each thing that is running. */
+  names: () => string[];
+  stopAll: () => Promise<void>;
+}
+
 /**
- * Keeps tasks running while the window is closed: shows a tray icon so the user knows that the
+ * Keeps work running while the window is closed: shows a tray icon so the user knows that the
  * app is still there, and asks before quitting stops them.
  */
 export class BackgroundMode {
@@ -29,11 +35,12 @@ export class BackgroundMode {
   #isAsking = false;
 
   constructor(
-    private readonly runs: RunManager,
+    private readonly tasks: BackgroundWork,
+    private readonly sessions: BackgroundWork,
     private readonly showWindow: () => void,
   ) {
     app.on('before-quit', (event) => {
-      if (this.#isQuitting || this.runs.active.length === 0) return;
+      if (this.#isQuitting || !this.isBusy) return;
       event.preventDefault();
       if (this.#isAsking) return;
       this.#isAsking = true;
@@ -41,12 +48,17 @@ export class BackgroundMode {
     });
   }
 
-  /** Call when a run starts or ends, and when a window opens or closes. */
+  get isBusy(): boolean {
+    return this.tasks.names().length + this.sessions.names().length > 0;
+  }
+
+  /** Call when a run or session starts or ends, and when a window opens or closes. */
   update(): void {
-    const count = this.runs.active.length;
+    const tasks = this.tasks.names().length;
+    const sessions = this.sessions.names().length;
     const hasWindow = BrowserWindow.getAllWindows().length > 0;
     // On macOS the Dock icon stays when no window is open. Elsewhere, only the tray icon is left.
-    if (count === 0 && (hasWindow || process.platform === 'darwin')) {
+    if (!this.isBusy && (hasWindow || process.platform === 'darwin')) {
       this.#tray?.destroy();
       this.#tray = undefined;
       return;
@@ -56,7 +68,12 @@ export class BackgroundMode {
       this.#tray.on('double-click', this.showWindow);
     }
     const status =
-      count === 0 ? 'No tasks running' : count === 1 ? '1 task running' : `${count} tasks running`;
+      [
+        tasks > 0 && (tasks === 1 ? '1 task running' : `${tasks} tasks running`),
+        sessions > 0 && (sessions === 1 ? '1 session working' : `${sessions} sessions working`),
+      ]
+        .filter(Boolean)
+        .join(', ') || 'No tasks running';
     this.#tray.setToolTip(`GAF Console: ${status}`);
     this.#tray.setContextMenu(
       Menu.buildFromTemplate([
@@ -69,14 +86,15 @@ export class BackgroundMode {
   }
 
   async #confirmQuit(): Promise<void> {
-    const names = this.runs.active.map(({ taskName }) => taskName).join(', ');
+    const sessions = this.sessions.names();
+    const names = [...this.tasks.names(), ...sessions].join(', ');
     const confirmed = await confirm(
-      'Stop running tasks and quit?',
-      `Still running: ${names}. To let them finish, cancel and close only the window.`,
+      sessions.length > 0 ? 'Stop the work in progress and quit?' : 'Stop running tasks and quit?',
+      `Still running: ${names}. To let it finish, cancel and close only the window.`,
       'Stop and quit',
     );
     if (!confirmed) return;
-    await this.runs.stopAll();
+    await Promise.all([this.tasks.stopAll(), this.sessions.stopAll()]);
     this.#isQuitting = true;
     app.quit();
   }

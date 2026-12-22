@@ -16,6 +16,9 @@ extraResources:
     to: LICENSES.app.md
   - from: out/renderer/licenses.md
     to: LICENSES.ui.md
+  # The GAF skills. Claude Code reads them as files, so they can't be inside the archive.
+  - from: plugin
+    to: gaf-plugin
 asar: true
 npmRebuild: false
 artifactName: GAF-Console-${version}-${os}-${arch}.${ext}

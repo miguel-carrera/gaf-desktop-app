@@ -1,5 +1,5 @@
 import type { GafApi } from '@gaf/console-core/ipc';
-import { access, appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, appendFile, chmod, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
@@ -355,4 +355,100 @@ test('changes tasks with the framework scripts, only in developer mode', async (
 
   await page.getByRole('button', { name: 'Changes' }).click();
   await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(4);
+});
+
+// The stand-in is a script, which Windows can't start as a program.
+test('asks before Claude changes anything', async () => {
+  test.skip(process.platform === 'win32');
+  const root = path.join(userData, 'sample');
+  await cp(path.resolve(import.meta.dirname, '../../../sample-workspace'), root, {
+    recursive: true,
+  });
+  const claude = path.join(userData, 'claude');
+  const standIn = await readFile(path.join(import.meta.dirname, 'fake-claude.mjs'), 'utf8');
+  await writeFile(claude, `#!${process.execPath}\n${standIn}`);
+  await chmod(claude, 0o755);
+  await app.close();
+  await writeFile(path.join(userData, 'config.json'), JSON.stringify({ mode: 'developer' }));
+  const libraryPath = path.join(root, 'gaf-automations-library');
+  const workspace = { id: 'sample', name: 'Sample', libraryPath };
+  await writeFile(
+    path.join(userData, 'settings.json'),
+    JSON.stringify({
+      workspaces: [{ ...workspace, brainPath: path.join(root, 'gaf-core-knowledge') }],
+      activeWorkspaceId: 'sample',
+      claudePath: claude,
+    }),
+  );
+  await launch();
+  await app.evaluate(({ dialog, Notification }) => {
+    const questions: string[] = [];
+    Object.assign(globalThis, { questions });
+    Notification.prototype.show = () => undefined;
+    dialog.showMessageBox = ((options: Electron.MessageBoxOptions) => {
+      questions.push(options.message);
+      return Promise.resolve({ response: 1, checkboxChecked: false });
+    }) as typeof dialog.showMessageBox;
+  });
+
+  const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Sessions' }).click();
+  await expect(page.getByText('signed in with your Pro plan')).toBeVisible();
+  const note = path.join(libraryPath, 'note.txt');
+  await page.getByLabel('What do you want to do?').fill('Write a note');
+  await page.getByRole('button', { name: 'Start session' }).click();
+  await expect(page.getByRole('region', { name: 'Claude wants to write a file' })).toContainText(
+    note,
+  );
+  await page.getByRole('button', { name: 'Don’t allow' }).click();
+  await expect(page.getByText('I couldn’t write it. Skills: 10')).toBeVisible();
+  await expect(access(note)).rejects.toThrow();
+
+  await page.getByLabel('Reply').fill('Try again');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
+  await expect(page.getByText('I continued and wrote it. Skills: 10')).toBeVisible();
+  expect(await readFile(note, 'utf8')).toBe('hello');
+
+  // In a task's session, a changed definition must be approved before anything else changes.
+  await rm(note);
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await page.getByRole('button', { name: 'Invoice File Renamer' }).click();
+  await page.getByRole('button', { name: 'Work with Claude' }).click();
+  await page.getByLabel('What do you want to do?').fill('Change the goal');
+  await page.getByRole('button', { name: 'Start session' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
+  // The Sessions screen stays loaded behind this one, with the first session.
+  const panel = page.getByRole('tabpanel', { name: 'Sessions' });
+  const approval = panel.getByRole('region', { name: 'New definition' });
+  await expect(approval).toContainText('Added:   3. COPY');
+  await expect(panel.getByText('I couldn’t write it. Skills: 10')).toBeVisible();
+  await expect(access(note)).rejects.toThrow();
+  await page.getByRole('button', { name: 'Mark as validated' }).click();
+  await expect(page.getByText('The task’s definition changed. Approve it first')).toBeVisible();
+  await approval.getByRole('button', { name: 'Approve and continue' }).click();
+  await page.getByRole('button', { name: 'Allow once' }).click();
+  await expect(panel.getByText('I continued and wrote it. Skills: 10')).toBeVisible();
+  await expect(approval).toBeHidden();
+  expect(await readFile(note, 'utf8')).toBe('hello');
+  await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+  await page.getByRole('button', { name: 'All sessions' }).click();
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveText([
+    /Change the goalInvoice File Renamer/,
+    /Write a noteWhole workspace/,
+  ]);
+  await page.getByRole('button', { name: /Write a note/ }).click();
+
+  // Quitting asks first while Claude is waiting. Stopping never allows the request.
+  await rm(note);
+  await page.getByLabel('Reply').fill('Once more');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('button', { name: 'Allow once' })).toBeVisible();
+  await app.evaluate(({ app }) => app.quit());
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as unknown as { questions: string[] }).questions))
+    .toEqual(['Stop the work in progress and quit?']);
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Stopped' })).toBeVisible();
+  await expect(access(note)).rejects.toThrow();
 });

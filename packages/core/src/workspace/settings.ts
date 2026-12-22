@@ -18,12 +18,13 @@ const settingsSchema = z.object({
     .default([]),
   activeWorkspaceId: z.string().optional(),
   nodePath: z.string().optional(),
+  claudePath: z.string().optional(),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
 
 /**
- * Remembers what the user chose in the app: workspaces and the Node path. This is separate from
+ * Remembers what the user chose in the app: workspaces, and the paths of Node and Claude Code. This is separate from
  * config.json, which holds the mode and is only ever edited by hand.
  */
 export class SettingsStore {
@@ -103,6 +104,10 @@ export class SettingsStore {
 
   async setNodePath(nodePath: string): Promise<void> {
     await this.#save({ ...this.#settings, nodePath });
+  }
+
+  async setClaudePath(claudePath: string): Promise<void> {
+    await this.#save({ ...this.#settings, claudePath });
   }
 
   /** Saves one change at a time, replacing the file in one step so it is never half-written. */

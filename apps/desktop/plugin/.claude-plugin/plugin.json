@@ -1,0 +1,9 @@
+{
+  "name": "gaf",
+  "version": "0.1.2",
+  "description": "Gitarius Automation Framework (GAF) — a complete toolkit of skills for building, validating, and deploying automation tasks following the GAF 3-phase lifecycle.",
+  "author": {
+    "name": "Gitarius"
+  },
+  "keywords": ["gaf", "gitarius", "automation", "framework"]
+}

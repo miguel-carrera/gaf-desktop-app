@@ -4,6 +4,7 @@ import { app, dialog, ipcMain } from 'electron';
 import type { ActionService } from './action-service';
 import { isChannelAllowed, isSameOrigin } from './security';
 import type { RunService } from './run-service';
+import type { SessionService } from './session-service';
 import type { WorkspaceService } from './workspace-service';
 
 /** Registers the handler for every channel in the IPC contract. */
@@ -13,6 +14,7 @@ export function registerIpcHandlers(
   workspaces: WorkspaceService,
   runs: RunService,
   actions: ActionService,
+  sessions: SessionService,
 ): void {
   function handle<C extends IpcChannel>(
     channel: C,
@@ -61,6 +63,22 @@ export function registerIpcHandlers(
   handle('actions:register', (task) => actions.register(task));
   handle('actions:advance', (taskId, status) => actions.advance(taskId, status));
   handle('actions:publish', (category, name, bump) => actions.publish(category, name, bump));
+
+  handle('claude:get', () => sessions.findClaude());
+  handle('claude:choose', () => sessions.chooseClaude());
+  handle('sessions:list', () => sessions.list());
+  handle('sessions:get', (id) => sessions.manager.get(id));
+  handle('sessions:start', (message, taskId) => sessions.start(message, taskId));
+  handle('sessions:definition', (id) => sessions.manager.sessionDefinitionChange(id));
+  handle('sessions:approve-definition', (id, definition) =>
+    sessions.approveDefinition(id, definition),
+  );
+  handle('sessions:send', (id, message) => sessions.send(id, message));
+  handle('sessions:answer', (id, requestId, allow) =>
+    // Anything but a clear yes is a no.
+    sessions.manager.answer(id, requestId, allow === true),
+  );
+  handle('sessions:stop', (id) => sessions.manager.stop(id));
 
   const { settings } = workspaces;
   handle('node:get', () => findNode({ savedPath: settings.settings.nodePath }));
