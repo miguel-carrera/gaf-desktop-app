@@ -405,7 +405,12 @@ describe('a session about a task', () => {
       const id = await manager.start(shop, 'Go', status(value));
       await vi.waitFor(() => expect(manager.get(id).requests).toHaveLength(2));
       expect(answers).toMatchObject([{ behavior: 'deny' }]);
-      const [command, document] = manager.get(id).requests;
+      // Both questions are prepared at the same time, so either can come first.
+      const find = (name: string) =>
+        manager.get(id).requests.find((request) => request.id === `request-${name}`);
+      const command = find('command');
+      const document = find('document');
+      expect(document).toBeDefined();
       expect(command?.reason).toContain('isn’t in development');
       expect(document?.reason).toBeUndefined();
       await manager.stopAll();
