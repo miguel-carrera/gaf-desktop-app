@@ -19,7 +19,7 @@ import { resolveInside } from '../paths';
 import { mergeRuns } from '../runs/merge';
 import type { ConsoleRun } from '../runs/run-manager';
 import { CATALOG_FILE, parseCatalog, type CatalogEntry } from './catalog';
-import { errorMessage, isFile, isFolder, listFilesBelow, listFolder, readText } from './files';
+import { errorMessage, isFile, isFolder, listFolder, readText } from './files';
 import { findUnpublished, isPublished, listLibraries } from './libraries';
 import { findMissingParts, fullVersion } from './definition';
 import { findCancelUpdate, findNextSteps, supportsValidated } from './lifecycle';
@@ -107,7 +107,6 @@ export class BaseAdapter implements TierAdapter {
       return {
         ...task,
         folder: '',
-        files: [],
         runnableIn: [],
         parameters: {},
         unpublishedLibraries: [],
@@ -115,14 +114,12 @@ export class BaseAdapter implements TierAdapter {
     const [
       { definitionText, manifestText, manifest },
       automationDoc,
-      files,
       runnableIn,
       validatedIsSupported,
       hasTestCopy,
     ] = await Promise.all([
       this.#readTaskFolder(folder, task.location),
       readText(path.join(folder, 'automation-doc.md')),
-      listFilesBelow(folder),
       this.#findRunnable(task),
       supportsValidated(this.#brain),
       isFolder(path.join(this.#library, 'Test', task.id)),
@@ -143,7 +140,6 @@ export class BaseAdapter implements TierAdapter {
     return {
       ...task,
       folder,
-      files,
       runnableIn,
       parameters,
       unpublishedLibraries,

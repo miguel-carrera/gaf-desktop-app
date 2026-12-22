@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { initialValue } from './parameters';
+import { describeParameter, initialValue } from './parameters';
 
 const newYear = new Date(2027, 0, 1, 0, 30);
 
@@ -21,4 +21,22 @@ it('goes back from the last day of a long month to the month before', () => {
     '2026-02',
   );
   expect(initialValue(parameter)).toBe('');
+});
+
+it('describes a parameter in one line', () => {
+  const options = [
+    { value: 'low', label: 'Low' },
+    { value: 'empty', label: 'Out of stock' },
+  ];
+  const base = { name: 'x', label: 'X' };
+  expect(describeParameter({ ...base, type: 'month', required: true, default: 'last-month' })).toBe(
+    'X: required; starts with last month',
+  );
+  expect(
+    describeParameter({ ...base, type: 'list', required: false, options, default: 'empty' }),
+  ).toBe('X: optional; one of Low, Out of stock; starts with Out of stock');
+  expect(describeParameter({ ...base, type: 'date', required: false, default: '2026-05-04' })).toBe(
+    'X: optional; starts with 2026-05-04',
+  );
+  expect(describeParameter({ ...base, type: 'text', required: false })).toBe('X: optional');
 });

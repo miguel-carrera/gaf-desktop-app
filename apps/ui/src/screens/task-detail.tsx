@@ -26,6 +26,7 @@ import { SessionList, SessionStarter, SessionView, type Suggestion } from '@/com
 import { Button } from '@/components/ui/button';
 import { ValidationReport } from '@/components/validation';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { describeParameter } from '@/lib/parameters';
 import { errorText, fullTime, successRate, valueLabel } from '@/lib/format';
 import { useAction, useLibraries, useRuns, useSessions, useTask, useValidation } from '@/queries';
 
@@ -68,6 +69,12 @@ function Overview({ task, isDeveloper }: { task: TaskDetail; isDeveloper: boolea
               ['Registered', task.registeredAt && registrationDate(task.registeredAt)],
               ['Folder', <span className="break-all">{task.folder}</span>],
               [
+                'Parameters',
+                manifest?.parameters.map((parameter) => (
+                  <p key={parameter.name}>{describeParameter(parameter)}</p>
+                )),
+              ],
+              [
                 'Data used',
                 manifest?.storageDependencies.map(({ storageId, entities, access }, index) => (
                   <p key={index}>
@@ -88,7 +95,6 @@ function Overview({ task, isDeveloper }: { task: TaskDetail; isDeveloper: boolea
                     </p>
                   )),
               ],
-              ['Files', task.files.map((file) => <p key={file}>{file}</p>)],
             ]}
           />
         </div>

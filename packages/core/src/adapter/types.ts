@@ -164,8 +164,6 @@ export interface TaskDetail extends TaskSummary {
   /** Raw YAML of manifest.yaml. */
   manifestText?: string;
   manifest?: TaskManifest;
-  /** Files in the task folder, relative to it. */
-  files: string[];
   /** Environments in which the task can be started. Empty for a deprecated task. */
   runnableIn: Environment[];
   /** What to ask before a run. The version in each environment can have its own parameters. */

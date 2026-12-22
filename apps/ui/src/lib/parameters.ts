@@ -25,3 +25,18 @@ export function initialValue(
       return initial;
   }
 }
+
+/** One line about a parameter, such as "Month: required; starts with last month". */
+export function describeParameter(parameter: TaskParameter): string {
+  const { label, type, required, options = [], default: initial } = parameter;
+  const isRelative = (type === 'date' || type === 'month') && !/^\d/.test(initial ?? '');
+  const start = isRelative
+    ? initial?.replace('-', ' ')
+    : (options.find(({ value }) => value === initial)?.label ?? initial);
+  const parts = [
+    required ? 'required' : 'optional',
+    options.length > 0 && `one of ${options.map((option) => option.label).join(', ')}`,
+    start && `starts with ${start}`,
+  ];
+  return `${label}: ${parts.filter(Boolean).join('; ')}`;
+}

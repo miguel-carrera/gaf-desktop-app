@@ -88,7 +88,6 @@ const detail = (id: string): TaskDetail => ({
   businessGoal: 'Save time.',
   registeredAt: '2026-10-20',
   folder: `/shop/library/${id}`,
-  files: ['run.js'],
   runnableIn: ['test', 'production'],
   parameters: {},
   unpublishedLibraries: [],

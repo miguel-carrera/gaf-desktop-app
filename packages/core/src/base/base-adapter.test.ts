@@ -65,7 +65,7 @@ describe('the sample workspace', () => {
     });
   });
 
-  it('returns the documents, manifest, and files of a task', async () => {
+  it('returns the documents, manifest, and parameters of a task', async () => {
     const task = await adapter.getTask('low-stock-alert');
     expect(task.definition).toContain('# low-stock-alert: Low Stock Alert');
     expect(task.automationDoc).toContain('OBJECTIVE');
@@ -73,18 +73,12 @@ describe('the sample workspace', () => {
       'clients/log-writer_v1.0.0',
       'utils/csv-summary',
     ]);
-    expect(task.files).toEqual([
-      'automation-doc.md',
-      'manifest.yaml',
-      'package.json',
-      'run.js',
-      'scripts/low-stock-alert-main.js',
-      'task-definition.md',
-    ]);
+    expect(task.manifest?.parameters.map(({ name }) => name)).toEqual(['show', 'date']);
+    expect(task.parameters.production).toEqual(task.manifest?.parameters);
   });
 
   it('still returns a task whose folder is missing, and rejects an unknown one', async () => {
-    expect((await adapter.getTask('newsletter-list-cleanup')).files).toEqual([]);
+    expect((await adapter.getTask('newsletter-list-cleanup')).runnableIn).toEqual([]);
     await expect(adapter.getTask('nope')).rejects.toThrow('Task not found: nope');
   });
 
@@ -191,7 +185,7 @@ describe('damaged and changing workspaces', () => {
   it('does not read a location outside the library', async () => {
     await editCatalog('location: Test/customer-feedback-digest', 'location: ../../outside');
     expect(await codes('customer-feedback-digest')).toEqual(['missing-folder']);
-    expect((await adapter.getTask('customer-feedback-digest')).files).toEqual([]);
+    expect((await adapter.getTask('customer-feedback-digest')).runnableIn).toEqual([]);
   });
 
   it('reports missing and broken task files, and missing libraries', async () => {
