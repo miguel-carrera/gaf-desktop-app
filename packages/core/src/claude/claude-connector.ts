@@ -189,6 +189,8 @@ function claudeArguments(request: AgentRequest, configFile: string): string[] {
     '--setting-sources=',
     // Claude asks in its answer instead, and the user replies.
     '--disallowed-tools=AskUserQuestion',
+    // Claude Code reads files in the workspace without asking, so it has to know these itself.
+    `--settings=${JSON.stringify({ permissions: { deny: request.secretFiles.map((file) => `Read(${file})`) } })}`,
     `--plugin-dir=${request.pluginPath}`,
     ...request.otherFolders.map((folder) => `--add-dir=${folder}`),
     `--append-system-prompt=${request.instructions}`,

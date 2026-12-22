@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -131,6 +131,35 @@ export function isReachable(limits: Confinement, file: string, isChange: boolean
   return !isIn([limits.home ?? os.homedir(), '/Volumes']) || isIn(readable);
 }
 
+const listNames = (folder: string): string[] => {
+  try {
+    return readdirSync(folder);
+  } catch {
+    return [];
+  }
+};
+
+/** Every Node that the user's commands may start, by its real path. */
+function nodePrograms(env: NodeJS.ProcessEnv, home: string): string[] {
+  const versions: [folder: string, below: string][] = [
+    ['.nvm/versions/node', 'bin'],
+    ['.volta/tools/image/node', 'bin'],
+    ['.asdf/installs/nodejs', 'bin'],
+    ['.local/share/mise/installs/node', 'bin'],
+    ['Library/Application Support/fnm/node-versions', 'installation/bin'],
+    ['.local/share/fnm/node-versions', 'installation/bin'],
+  ];
+  const folders = [
+    ...(env['PATH'] ?? '').split(path.delimiter).filter((folder) => path.isAbsolute(folder)),
+    ...['/opt/homebrew/bin', '/usr/local/bin'],
+    ...versions.flatMap(([folder, below]) =>
+      listNames(path.join(home, folder)).map((name) => path.join(home, folder, name, below)),
+    ),
+  ];
+  const programs = folders.map((folder) => path.join(folder, 'node')).filter(existsSync);
+  return [...new Set(programs.map(realPath))];
+}
+
 /** True for a program that another one runs, such as Node. */
 function isScript(file: string): boolean {
   try {
@@ -146,6 +175,8 @@ function isScript(file: string): boolean {
  * - Nothing can change the production code or the task catalog.
  * - Only the workspace, temporary files, and the caches of package managers can be changed.
  * - The rest of the user's home folder and other disks can't be read.
+ * - Only Node can read the config files of the shared clients, and nothing can change them. They
+ *   hold the user's keys: a task needs them to run, but Claude must not see them.
  * - Nothing can ask the system to start a program outside these limits.
  *
  * Claude Code has no wider access than its commands, except to its own files: its commands can
@@ -181,11 +212,16 @@ export function confinedCommand(
     isClaude ? `(require-all ${isClaude} (require-any ${filter}))` : filter;
 
   const locked = [path.join(library, 'Production'), path.join(brainPath, 'task-registry')];
-  // Renaming a parent folder would move the locked folders out of their paths.
-  const parents = [library, realPath(brainPath)].flatMap((folder) => [
-    folder,
-    ...parentsOf(folder),
-  ]);
+  const clients = realPath(path.join(library, 'shared', 'clients'));
+  const configFiles = `(require-all (subpath ${parameter(clients)}) (regex #"/[cC][oO][nN][fF][iI][gG]\\.[jJ][sS][oO][nN]$") (require-not (regex #"/node_modules/")))`;
+  const nodes = nodePrograms(env, home).map((file) => `(process-path ${parameter(file)})`);
+  // Renaming a parent folder would move the locked folders and files out of their paths.
+  const parents = [
+    ...[library, realPath(brainPath), clients].flatMap((folder) => [folder, ...parentsOf(folder)]),
+    ...listNames(clients)
+      .map((name) => path.join(clients, name))
+      .filter((folder) => existsSync(path.join(folder, 'config.json'))),
+  ];
   const keychains = `(require-all (process-path "/usr/bin/security") ${inside(inHome(['Library/Keychains']))})`;
   const sockets = [
     '/private/var/run/docker.sock',
@@ -209,6 +245,13 @@ export function confinedCommand(
     `(allow file-read-data ${inside([...readable, program])})`,
     `(allow file-read-data ${onlyClaude(`${inside(ofClaude)} ${claudeFile}`)})`,
     `(allow file-read-data ${keychains})`,
+
+    `(deny file-read-data file-write* ${configFiles})`,
+    ...(nodes.length > 0
+      ? [`(allow file-read-data (require-all (require-any ${nodes.join(' ')}) ${configFiles}))`]
+      : []),
+    // A copy of a whole folder would include them, without reading them.
+    `(deny file-clone (literal ${parameter(library)}) (subpath ${parameter(path.dirname(clients))}))`,
 
     // A program that the system, another app, or a server starts wouldn't have these limits.
     '(deny lsopen)',

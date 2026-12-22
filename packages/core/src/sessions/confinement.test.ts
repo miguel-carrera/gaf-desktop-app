@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -34,6 +34,9 @@ beforeEach(async () => {
     write(path.join(library, 'Test/task/run.js')),
     write(path.join(brain, 'task-registry/task-catalog.yaml')),
     write(path.join(brain, 'notes.md')),
+    write(path.join(library, 'shared/clients/shop/config.json'), '{"key":"secret"}'),
+    write(path.join(library, 'shared/clients/shop/config.example.json')),
+    write(path.join(library, 'shared/clients/shop/node_modules/a/config.json')),
     write(inHome('plugin/skill.md')),
     write(inHome('tools/bin/tool')),
     write(inHome('tools/secret')),
@@ -111,6 +114,59 @@ describe.skipIf(!canConfine())('the limits of the system', () => {
     const { status, stdout } = run(command, '/bin/zsh');
     expect(status).not.toBe(0);
     expect(stdout).toBe('');
+  });
+
+  describe('the config files of the shared clients', () => {
+    const config = 'shared/clients/shop/config.json';
+    const withNode = (command: string) => {
+      limits.env = { PATH: path.dirname(process.execPath) };
+      return run(command.replaceAll('NODE', `'${process.execPath}'`));
+    };
+
+    it.each([
+      `cat ${config}`,
+      'cat shared/clients/shop/CONFIG.JSON',
+      `cp ${config} copy.json && cat copy.json`,
+      `cp -c ${config} copy.json && cat copy.json`,
+      `ln ${config} copy.json && cat copy.json`,
+      `ln -s ${config} link.json && cat link.json`,
+      `mv ${config} copy.json && cat copy.json`,
+      'mv shared/clients/shop shop && cat shop/config.json',
+      'mv shared other && cat other/clients/shop/config.json',
+      'grep -r secret shared',
+      `tar -cf - ${config} | grep -a secret`,
+    ])('can’t be opened with: %s', async (command) => {
+      const { status, stdout } = withNode(command);
+      expect(status).not.toBe(0);
+      expect(stdout).not.toContain('secret');
+      expect(await readFile(path.join(library, config), 'utf8')).toBe('{"key":"secret"}');
+    });
+
+    it('can’t be copied together with their folder', () => {
+      const clone = (folder: string) =>
+        withNode(
+          `/usr/bin/perl -e 'my ($from, $to) = ("${folder}", "copy"); exit(syscall(462, -2, $from, -2, $to, 0) == 0 ? 0 : 1)'`,
+        ).status;
+      expect(clone('Test/task')).toBe(0);
+      rmSync(path.join(library, 'copy'), { recursive: true });
+      expect(clone('shared/clients/shop')).not.toBe(0);
+      expect(clone('shared')).not.toBe(0);
+    });
+
+    it('can be read by a task, but not changed', () => {
+      const read = `NODE -p 'JSON.parse(fs.readFileSync("${config}", "utf8")).key.length'`;
+      expect(withNode(read)).toMatchObject({ status: 0, stdout: '6\n' });
+      expect(withNode(`echo x > ${config}`).status).not.toBe(0);
+      expect(withNode(`NODE -e 'fs.writeFileSync("${config}", "x")'`).status).not.toBe(0);
+      expect(withNode('echo x > shared/clients/new.json').status).toBe(0);
+    });
+
+    it('don’t include other files', () => {
+      const files = ['config.example.json', 'node_modules/a/config.json'];
+      const command = `cat ${files.map((file) => `shared/clients/shop/${file}`).join(' ')}`;
+      expect(run(command)).toMatchObject({ status: 0, stdout: 'originaloriginal' });
+      expect(run('echo x > shared/clients/shop/index.js').status).toBe(0);
+    });
   });
 
   it('gives Claude Code only its own files on top, because its commands can start it', () => {

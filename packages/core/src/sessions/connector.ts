@@ -50,6 +50,8 @@ export interface AgentRequest {
   /** Continues this conversation. */
   conversationId?: string | undefined;
   tools: AgentTool[];
+  /** Files in `cwd` that the AI must never open, as patterns in the style of `.gitignore`. */
+  secretFiles: string[];
   /** Decides about everything that the AI can't do without permission. */
   ask: (call: ToolCall) => Promise<Answer>;
   /** Changes the command that starts the AI, so that the system limits what it can do. */

@@ -574,3 +574,31 @@ it('refuses files outside the workspace without asking, if the system would bloc
   expect(answers).toEqual([refused, refused]);
   expect(calls[0]?.instructions).toContain('Operation not permitted');
 });
+
+it.each([
+  ['Read', { file_path: '/shop/library/shared/clients/odoo/config.json' }, false],
+  ['Grep', { pattern: 'key', path: 'shared/clients/odoo/Config.json' }, false],
+  ['Write', { file_path: '/shop/library/shared/clients/new/config.json', content: '{}' }, false],
+  ['Bash', { command: 'cat shared/clients/odoo/config.json' }, false],
+  ['Bash', { command: 'cd shared/clients/odoo && node -p "require(\'./config.json\')"' }, false],
+  ['Bash', { command: 'git show abc:shared/clients/odoo/config.json' }, false],
+  ['Read', { file_path: '/shop/library/shared/clients/odoo/config.example.json' }, true],
+  ['Bash', { command: 'cat shared/clients/odoo/config.example.json' }, true],
+  ['Bash', { command: 'node Test/a/run.js --month 2026-08' }, true],
+  ['Write', { file_path: '/shop/library/Test/a/config.json', content: '{}' }, true],
+])('never lets the AI use a client’s config file: %s %o', async (tool, input, isAsked) => {
+  let answer: unknown;
+  const manager = await open(async function* (request) {
+    answer = await ask(request, tool, input);
+    yield done;
+  });
+  const id = await manager.start(workspace, 'Hi', turn);
+  if (isAsked) {
+    await vi.waitFor(() => expect(manager.get(id).status).toBe('waiting'));
+    manager.answer(id, 'tool-1', true);
+  }
+  await vi.waitFor(() => expect(manager.get(id).status).toBe('idle'));
+  if (isAsked) expect(answer).toEqual({ allow: true });
+  else expect(JSON.stringify(answer)).toMatch(/"allow":false.*hold the user’s keys/);
+  expect(calls[0]?.secretFiles).toEqual(['shared/clients/**/config.json']);
+});

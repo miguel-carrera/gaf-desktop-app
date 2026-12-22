@@ -119,6 +119,21 @@ export function changesProduction(
   return /(^|[^\w=-])production(?![\w-])/i.test(text(input['command']));
 }
 
+/**
+ * True for a tool call that opens or changes the config file of a shared client, which holds the
+ * user's keys. Code that a command runs can still read it, because the task needs it.
+ */
+export function usesClientConfig(tool: string, input: Input, folders: WorkspaceFolders): boolean {
+  if (COMMAND_TOOLS.has(tool))
+    return /(^|[^\w.-])config\.json(?![\w.-])/i.test(text(input['command']));
+  return namedPaths(tool, input, folders).some((file) => {
+    const parts = libraryParts(file, folders.library) ?? [];
+    const [place, kind] = parts;
+    const isClient = place === 'shared' && kind === 'clients' && !parts.includes('node_modules');
+    return isClient && parts.at(-1) === 'config.json';
+  });
+}
+
 /** True for a direct edit of the task catalog, which only the framework's scripts may change. */
 export function changesCatalog(tool: string, input: Input, { brain }: WorkspaceFolders): boolean {
   const file = fileOf(input);

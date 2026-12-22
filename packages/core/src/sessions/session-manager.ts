@@ -43,6 +43,7 @@ import {
   placeWarning,
   runsFrameworkScript,
   summarizeTool,
+  usesClientConfig,
   type WorkspaceFolders,
 } from './describe-tool';
 import {
@@ -61,6 +62,8 @@ const STOP_GRACE_MS = 5000;
 const MAX_TITLE = 80;
 /** Next to the sessions: the definitions that the user approved. */
 const DEFINITIONS_FILE = 'definitions.json';
+/** Where the shared clients keep the user's keys. */
+const CLIENT_CONFIGS = 'shared/clients/**/config.json';
 
 const sessionSchema = z.object({
   id: z.uuid(),
@@ -154,6 +157,7 @@ function workspaceNotes(
     'Use the "gaf" skills for GAF work, starting with gaf-workflow-orchestrator.',
     'Only develop in Test. Production code is locked: it only changes when the user deploys a task. If a task has no copy in Test, tell the user and stop.',
     'Never edit the task catalog, and never run register-task.js, deploy-task.js, cancel-update.js, or publish-library.js yourself, even if a skill says so. The user deploys and retires tasks, cancels updates, and publishes libraries with buttons in GAF Console.',
+    'The config.json files of the shared clients hold the user’s keys. Never open, search, change, or create them, and never name them in a command: the app refuses it. Only the user fills them in, also for Test. config.example.json shows which values a client needs. The code you run, such as node run.js, reads them itself. Never write or run code that prints, logs, or copies their values. If a value is missing, tell the user which one and in which file.',
     'To look at files, use the Read, Glob, and Grep tools, one file at a time. Commands interrupt the user with a question, so only use them for what those tools can’t do.',
     ...(isConfined
       ? [
@@ -501,6 +505,7 @@ export class SessionManager {
             saveReport: (checks) => this.options.taskActions.saveReport(source, checks),
           })
         : [],
+      secretFiles: [CLIENT_CONFIGS],
       ask: (call) => this.#ask(session, turn, call),
       ...(this.#isConfined && {
         wrapCommand: (program, args) => confinedCommand(limits, program, args),
@@ -670,6 +675,14 @@ export class SessionManager {
         (this.#isConfined
           ? ''
           : ' Commands that name the Production folder are refused too: use the Read, Edit, or Write tool.')
+      );
+    }
+    if (usesClientConfig(tool, input, turn.folders)) {
+      return (
+        'The config.json files of the shared clients hold the user’s keys, so you can’t open or ' +
+        'change them, and the user can’t allow it. Commands that name config.json are refused too. ' +
+        'config.example.json shows which values a client needs. Code that you run, such as ' +
+        'node run.js, can read them itself. If a value is missing, ask the user to fill it in.'
       );
     }
     if (changesCatalog(tool, input, turn.folders) || runsFrameworkScript(tool, input)) {
