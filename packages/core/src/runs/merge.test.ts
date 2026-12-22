@@ -26,6 +26,7 @@ const run = (values: Partial<ConsoleRun>): ConsoleRun => ({
   endedAt: at(20),
   stoppedByUser: false,
   outputTruncated: false,
+  parameters: [],
   isAlive: false,
   ...values,
 });

@@ -23,6 +23,23 @@ shared_dependencies:
   - name: log-writer
     folder: clients/log-writer_v1.0.0
 
+# Optional: what the user must or can enter for each run, such as a month. Leave it out if there is nothing.
+# The task receives each one on the command line as: node run.js --name value
+# GAF Console builds a form from this list. An optional parameter that is empty isn't passed.
+# Never list passwords, keys, or the environment here: values are kept in the run history.
+parameters:
+  - name: period              # letters, digits, "-" and "_"
+    label: Month              # shown in the form
+    type: month               # text | number | date | month | list
+    required: true
+    default: last-month       # optional; date: today, yesterday; month: this-month, last-month; or a value
+    format: YYYY-MM           # optional, only for date and month; how run.js expects it, e.g. MM-YYYY
+  - name: carrier
+    label: Carrier
+    type: list
+    options: [UPS, DHL]       # or { value: ups, label: UPS }
+    help: "Empty: all carriers"
+
 # What to do when data is missing or the task fails (e.g. notify, fallback). Also document in automation doc FAILSAFE & ERROR HANDLING.
 failure_protocol:
   on_data_missing: "Log to automation log file with status failed; notify #ops on Slack."

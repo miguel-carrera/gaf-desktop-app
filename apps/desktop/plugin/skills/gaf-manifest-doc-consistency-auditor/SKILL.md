@@ -104,6 +104,20 @@ These must not contradict each other. Missing failure protocol in automation-doc
 
 ---
 
+## Check 4b — Parameters
+
+Compare `manifest.yaml` → `parameters` with the command-line options that `run.js` and `scripts/` read (`process.argv`, `parseArgs`):
+
+1. An option that the code reads but the manifest doesn't list → **Critical**: GAF Console can't ask for it.
+2. A parameter in the manifest that the code doesn't read → **Critical**: the user's value would be ignored.
+3. `required`, `options`, and `format` must match what the code accepts → **Critical** if not.
+4. An optional parameter without `help` that says what happens when it is empty → **Warning**.
+5. A secret or the environment as a parameter → **Critical**.
+
+No `parameters` and no options in the code is a pass.
+
+---
+
 ## Check 5 — Runtime Boundary
 
 Scan all files in `{env}/{task_id}/` (including `scripts/`):

@@ -10,6 +10,7 @@ import type {
   TaskDetail,
   TaskList,
   TaskManifest,
+  TaskParameter,
   TaskSummary,
   TierAdapter,
   Workspace,
@@ -22,6 +23,7 @@ import { errorMessage, isFile, isFolder, listFilesBelow, listFolder, readText } 
 import { findUnpublished, isPublished, listLibraries } from './libraries';
 import { findMissingParts, fullVersion } from './definition';
 import { findNextSteps, supportsValidated } from './lifecycle';
+import { parseParameters } from './parameters';
 import { parseManifest, parseTaskDefinition, type TaskDefinition } from './task-files';
 import { readRegistry } from './registry';
 import { findLogFolders, RunLogReader } from './runs';
@@ -102,7 +104,14 @@ export class BaseAdapter implements TierAdapter {
 
     const folder = resolveInside(this.#library, task.location);
     if (!folder)
-      return { ...task, folder: '', files: [], runnableIn: [], unpublishedLibraries: [] };
+      return {
+        ...task,
+        folder: '',
+        files: [],
+        runnableIn: [],
+        parameters: {},
+        unpublishedLibraries: [],
+      };
     const [
       { definitionText, manifestText, manifest },
       automationDoc,
@@ -119,6 +128,12 @@ export class BaseAdapter implements TierAdapter {
       isFolder(path.join(this.#library, 'Test', task.id)),
     ]);
     const unpublishedLibraries = await findUnpublished(this.#library, manifest);
+    const parameters: TaskDetail['parameters'] = {};
+    for (const environment of runnableIn) {
+      // If they can't be read, starting the task explains why.
+      const found = this.getRunFolder(task, environment).then((run) => this.getParameters(run));
+      parameters[environment] = await found.catch(() => []);
+    }
     const steps = findNextSteps(task, {
       missingParts: findMissingParts(definitionText ?? ''),
       unpublishedLibraries,
@@ -130,6 +145,7 @@ export class BaseAdapter implements TierAdapter {
       folder,
       files,
       runnableIn,
+      parameters,
       unpublishedLibraries,
       ...steps,
       ...(definitionText !== undefined && { definition: definitionText }),
@@ -152,6 +168,17 @@ export class BaseAdapter implements TierAdapter {
       throw new Error(`The task has no run.js in ${location}.`);
     }
     return folder;
+  }
+
+  async getParameters(folder: string): Promise<TaskParameter[]> {
+    const content = await readText(path.join(folder, 'manifest.yaml'));
+    try {
+      return parseParameters(content ?? '');
+    } catch (error) {
+      throw new Error(`The parameters in manifest.yaml can't be read: ${errorMessage(error)}`, {
+        cause: error,
+      });
+    }
   }
 
   async listRuns({ taskId, environment, limit }: RunFilter = {}): Promise<RunRecord[]> {

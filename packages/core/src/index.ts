@@ -7,6 +7,7 @@ export {
 } from './actions/action-runner';
 export { BaseActions } from './base/actions';
 export { BaseAdapter } from './base/base-adapter';
+export { checkValues } from './base/parameters';
 export { checkTestRun, ValidationStore } from './base/validation-store';
 export type {
   ChangePreview,

@@ -47,6 +47,7 @@ Run `gaf-manifest-doc-consistency-auditor` checks (or inline the checks):
 - [ ] `storage_dependencies` in `manifest.yaml` match all storage access in runtime code — no undeclared access, no declared-but-unused entries (warnings only).
 - [ ] `shared_dependencies` reference published versioned folders (`_v<n.n.n>`).
 - [ ] No cross-file contradictions in failure protocol.
+- [ ] `parameters` in `manifest.yaml` lists every command-line option that the code reads, and nothing else. `required`, `options`, and `format` match what the code accepts.
 
 **Evidence:** List each file checked and whether fields aligned.
 
@@ -106,6 +107,7 @@ Patterns to search: `password`, `secret`, `api_key`, `apikey`, `token`, `auth`, 
 Run or trace the success path end-to-end:
 
 - [ ] Task can be triggered correctly (EVENT / SCHEDULE / MANUAL per task-definition).
+- [ ] If the task has `parameters`: it works with them passed as `--name value`, and without the optional ones.
 - [ ] All env vars from `env-reference-test.md` are available in the test environment.
 - [ ] Data fetched from declared storage nodes.
 - [ ] All transformations produce the expected output format (per task-definition `OUTPUT_SPECIFICATION`).
@@ -121,6 +123,7 @@ Run or trace the success path end-to-end:
 
 Test or trace the failure path:
 
+- [ ] Missing or invalid required parameter → task fails before any work starts, with `status: failed` and a meaningful `error_message`.
 - [ ] Missing required env var → task fails fast with `status: failed` log entry and meaningful `error_message`.
 - [ ] Stale or invalid data (fails `DATA_INTEGRITY_CHECK`) → task follows failure protocol from `automation-doc.md` and `manifest.yaml`.
 - [ ] Storage write failure → exception is caught, `status: failed` is written, resources are released (no connection leaks).

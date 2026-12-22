@@ -20,6 +20,7 @@ import {
   TaskStatus,
 } from '@/components/common';
 import { Markdown } from '@/components/markdown';
+import { RunForm } from '@/components/run-form';
 import { RunList } from '@/components/run-list';
 import { SessionList, SessionStarter, SessionView, type Suggestion } from '@/components/sessions';
 import { Button } from '@/components/ui/button';
@@ -160,6 +161,8 @@ function RunHistory({
   );
 }
 
+type RunValues = Record<string, string>;
+
 /** Run now always means production, so it's only shown once the task is deployed. */
 function RunButtons({
   task,
@@ -174,18 +177,29 @@ function RunButtons({
   children?: ReactNode;
 }) {
   const start = useMutation({
-    mutationFn: (environment: Environment) => window.gaf.startRun(task.id, environment),
+    mutationFn: ({ environment, values }: { environment: Environment; values?: RunValues }) =>
+      window.gaf.startRun(task.id, environment, ...(values ? [values] : [])),
     onSuccess: (runId) => {
-      if (runId) onStarted(runId);
+      if (!runId) return;
+      setAsking(undefined);
+      onStarted(runId);
     },
   });
+  const [asking, setAsking] = useState<Environment>();
+  const run = (environment: Environment) => {
+    start.reset();
+    if (task.parameters[environment]?.length) return setAsking(environment);
+    setAsking(undefined);
+    start.mutate({ environment });
+  };
   const canTest = isDeveloper && task.runnableIn.includes('test');
   const isDeployed = task.runnableIn.includes('production');
+  const parameters = asking && task.parameters[asking];
 
   const button = (environment: Environment, label: string, variant?: 'outline') => (
-    <Button variant={variant} disabled={start.isPending} onClick={() => start.mutate(environment)}>
+    <Button variant={variant} disabled={start.isPending} onClick={() => run(environment)}>
       <Play aria-hidden />
-      {start.isPending && start.variables === environment ? 'Starting…' : label}
+      {start.isPending && start.variables.environment === environment ? 'Starting…' : label}
     </Button>
   );
   return (
@@ -202,6 +216,21 @@ function RunButtons({
         <p className="text-muted-foreground text-xs">
           This app doesn’t run scheduled tasks automatically. You can start them here.
         </p>
+      )}
+      {asking && parameters && (
+        <RunForm
+          // Other fields, for example after the task changed, start with their own defaults.
+          key={`${asking}/${JSON.stringify(parameters)}`}
+          taskName={task.name}
+          environment={asking}
+          parameters={parameters}
+          isStarting={start.isPending}
+          onStart={(values) => start.mutate({ environment: asking, values })}
+          onCancel={() => {
+            start.reset();
+            setAsking(undefined);
+          }}
+        />
       )}
       {start.error && (
         <p role="alert" className="text-destructive text-sm">

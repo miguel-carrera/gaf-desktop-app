@@ -32,6 +32,7 @@ function withoutLog(run: ConsoleRun): RunRecord {
     ...(errorMessage && { errorMessage }),
     consoleRunId: run.id,
     stoppedByUser: run.stoppedByUser,
+    parameters: run.parameters,
   };
 }
 
@@ -72,6 +73,7 @@ export function mergeRuns(logs: RunRecord[], consoleRuns: ConsoleRun[]): RunReco
       ...(!log.endedAt && times(run)),
       consoleRunId: run.id,
       stoppedByUser: run.stoppedByUser,
+      parameters: run.parameters,
     });
   }
   return [...merged.values()].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));

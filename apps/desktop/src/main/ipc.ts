@@ -53,7 +53,7 @@ export function registerIpcHandlers(
   handle('tasks:list', () => workspaces.adapter.listTasks());
   handle('tasks:get', (taskId) => workspaces.adapter.getTask(taskId));
   handle('runs:list', (filter) => workspaces.adapter.listRuns(filter));
-  handle('runs:start', (taskId, environment) => runs.start(taskId, environment));
+  handle('runs:start', (taskId, environment, values) => runs.start(taskId, environment, values));
   handle('runs:stop', (runId) => runs.stop(runId));
   handle('runs:output', (runId) => runs.manager.output(runId));
   handle('registry:get', () => workspaces.adapter.getRegistry());

@@ -2,6 +2,7 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 import type { TaskManifest } from '../adapter/types';
 import { text } from './catalog';
+import { parametersSchema } from './parameters';
 
 export interface TaskDefinition {
   /** From the title line, "# task-id: Task name". */
@@ -42,6 +43,7 @@ const manifestSchema = z.object({
     .record(z.string(), text)
     .nullish()
     .transform((value) => value ?? {}),
+  parameters: parametersSchema,
 });
 
 /** Parses manifest.yaml. Throws if it isn't valid. */
@@ -62,5 +64,6 @@ export function parseManifest(content: string): TaskManifest {
       access: dependency.access,
     })),
     failureProtocol: manifest.failure_protocol,
+    parameters: manifest.parameters,
   };
 }

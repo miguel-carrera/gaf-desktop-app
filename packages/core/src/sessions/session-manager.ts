@@ -166,6 +166,7 @@ function workspaceNotes(
           `This session is about one task: ${task.name} (${task.id}), in Test/${task.id}. Only change files of this task.`,
           `To register the task or change its status, use the ${CONSOLE_SERVER} tools register_task and set_task_status. They run the framework’s script after the user confirms, and refuse steps that aren’t possible yet.`,
           'To validate the task, go through every check of the Phase 3 checklist, run the task in Test, and show the user the result and the proof of each check. Never report a check as passed without proof. Save the results with save_validation_report. If nothing failed, ask for the status VALIDATED with set_task_status.',
+          'If the user enters something for each run, such as a month, list it under parameters in manifest.yaml: name, label, type (text, number, date, month, or list), required, and optionally default, options, format, and help. The app builds a form from that list and runs node run.js --name value. The list must match what the code reads. Never list secrets.',
           'First read its definition and code. If it is unclear or incomplete what the task should do, ask before you build.',
           'If what the task should do changes, update task-definition.md first and nothing else, then end your turn with a short summary. Edit it with the Edit or Write tool, not with a command. The user approves the new definition with a button in GAF Console. Until then, other changes are refused.',
         ]

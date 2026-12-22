@@ -232,6 +232,19 @@ test('runs and stops tasks, in the background too', async () => {
   await expect(page.getByLabel('Output')).toContainText('Finished');
   await expect(page.locator('details[open]').getByText('Succeeded')).toBeVisible();
 
+  // This task asks for its parameters first.
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await page.getByRole('button', { name: 'Low Stock Alert' }).click();
+  await page.getByRole('button', { name: 'Run in Test' }).click();
+  const form = page.getByRole('form', { name: 'Run Low Stock Alert in Test' });
+  await form.getByLabel('Products to report').selectOption('Out of stock');
+  await form.getByLabel('Report date').fill('2026-08-31');
+  await form.getByRole('button', { name: 'Start' }).click();
+  await expect(page.getByLabel('Output')).toContainText('products are out of stock');
+  await expect(
+    page.getByText('Products to report: Out of stock, Report date: 2026-08-31'),
+  ).toBeVisible();
+
   // A failure sends a notification that leads to the run.
   await page.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.getByRole('button', { name: 'Invoice File Renamer' }).click();

@@ -27,6 +27,7 @@
 | | | Data dictionary + storage-map | Ensure entities exist (via `register-storage-node.js`, `register-entity.js`; see [brain-write-policy.md](./brain-write-policy.md)) |
 | | | Task registry | Register task via `register-task.js` when onboarding (status `DRAFT` / `APPROVED`) |
 | **4. Logic & trigger** | Trigger, step-by-step logic, hard constraints | Task definition | Section 4 (EXECUTION_LOGIC): TRIGGER, LOGIC_STEPS, HARD_CONSTRAINTS |
+| | | Manifest | Optional `parameters`: what the user enters for each run, such as a month |
 | | | Automation doc | BUSINESS LOGIC (AI GUIDELINES), Transformation Rules, Hard Constraints |
 | **5. Output** | Destination, output format | Task definition | Section 5 (OUTPUT_SPECIFICATION): DESTINATION_STORAGE_ID, DESTINATION_ENTITY, OUTPUT_FORMAT |
 | | | Automation doc | Final Goal, output examples |
@@ -64,6 +65,7 @@ Follow these steps to complete Phase 1 (Intake & Documentation):
    - Include: task_id, name, version
    - **Critical:** Declare all `storage_dependencies` (storage_id, entities, access) from USoT location
    - Include optional `failure_protocol` if specified
+   - Include optional `parameters` if the user must or can enter something for each run
 
 5. **Map to Storage Registry (scripts)** — Verify and map all data sources:
    - Read `storage-registry/storage-map.yaml` and `data-dictionary.yaml` (generated `data-dictionary.md` for review)

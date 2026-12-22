@@ -218,7 +218,10 @@ export interface IpcContract {
   'tasks:list': { args: []; result: TaskList };
   'tasks:get': { args: [taskId: string]; result: TaskDetail };
   'runs:list': { args: [filter?: RunFilter]; result: RunRecord[] };
-  'runs:start': { args: [taskId: string, environment: Environment]; result: string | null };
+  'runs:start': {
+    args: [taskId: string, environment: Environment, values?: Record<string, string>];
+    result: string | null;
+  };
   'runs:stop': { args: [runId: string]; result: boolean };
   'runs:output': { args: [runId: string]; result: RunOutput };
   'registry:get': { args: []; result: Registry };
@@ -289,7 +292,12 @@ export interface GafApi {
    * Starts a task and returns the run's ID. If the task may already be running elsewhere, asks
    * the user first, and returns null if they cancel.
    */
-  startRun(taskId: string, environment: Environment): Promise<string | null>;
+  startRun(
+    taskId: string,
+    environment: Environment,
+    /** What the user entered, by the name of the parameter. */
+    values?: Record<string, string>,
+  ): Promise<string | null>;
   /** Stops a run that the app started. Returns false if the user decides to let it continue. */
   stopRun(runId: string): Promise<boolean>;
   /** Returns what a run has printed so far. Only for runs that the app started. */

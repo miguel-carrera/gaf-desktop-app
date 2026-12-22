@@ -39,6 +39,10 @@ function RunRow({
     if (initiallyOpen) row.current?.scrollIntoView({ block: 'nearest' });
   }, [initiallyOpen]);
 
+  const parameters = run.parameters
+    ?.map(({ label, value, text }) => `${label}: ${text ?? value}`)
+    .join(', ');
+
   return (
     <li ref={row} className="border-t">
       <details
@@ -54,6 +58,9 @@ function RunRow({
               <span className="text-muted-foreground block text-xs">
                 <EnvironmentLabel environment={run.environment} />
               </span>
+            )}
+            {parameters && (
+              <span className="text-muted-foreground block truncate text-xs">{parameters}</span>
             )}
             {run.errorMessage && (
               <span className="text-muted-foreground block truncate text-xs">
@@ -77,6 +84,15 @@ function RunRow({
           <Facts
             items={[
               ['Error', run.errorMessage],
+              [
+                'Parameters',
+                parameters &&
+                  run.parameters?.map(({ name, label, value, text }) => (
+                    <p key={name} className="break-words">
+                      {label}: {text ?? value}
+                    </p>
+                  )),
+              ],
               ['Started', fullTime(run.startedAt)],
               ['Ended', run.endedAt && fullTime(run.endedAt)],
               ['Environment', <EnvironmentLabel environment={run.environment} />],

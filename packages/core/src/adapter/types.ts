@@ -58,6 +58,8 @@ export interface RunRecord {
   /** Set if the app started this run, so its output is available. */
   consoleRunId?: string;
   stoppedByUser?: boolean;
+  /** What the user entered. Only known for runs that the app started. */
+  parameters?: RunParameter[];
 }
 
 /** What a run printed. If it was long, only the end is kept. */
@@ -110,11 +112,37 @@ export interface TaskList {
   issues: Issue[];
 }
 
+/** Something that the user can enter before a task starts. */
+export interface TaskParameter {
+  /** The task receives it as `--name value`. */
+  name: string;
+  label: string;
+  type: 'text' | 'number' | 'date' | 'month' | 'list';
+  required: boolean;
+  /** For a date also today or yesterday, and for a month also this-month or last-month. */
+  default?: string;
+  /** How the task expects a date or a month, such as MM-YYYY. Absent for YYYY-MM-DD and YYYY-MM. */
+  format?: string;
+  /** Only for a list. */
+  options?: { value: string; label: string }[];
+  help?: string;
+}
+
+/** A parameter of a run, with the value that the task received. */
+export interface RunParameter {
+  name: string;
+  label: string;
+  value: string;
+  /** The words that the user chose in a list, if they differ from the value. */
+  text?: string;
+}
+
 export interface TaskManifest {
   effortTime?: string;
   sharedDependencies: SharedDependency[];
   storageDependencies: { storageId: string; entities: string[]; access: string[] }[];
   failureProtocol: Record<string, string>;
+  parameters: TaskParameter[];
 }
 
 /** A status that a task can move to from its current one. */
@@ -139,6 +167,8 @@ export interface TaskDetail extends TaskSummary {
   files: string[];
   /** Environments in which the task can be started. Empty for a deprecated task. */
   runnableIn: Environment[];
+  /** What to ask before a run. The version in each environment can have its own parameters. */
+  parameters: Partial<Record<Environment, TaskParameter[]>>;
   /** Absent for a task that isn't in the catalog, or has reached the end of its lifecycle. */
   nextStep?: NextStep;
   /** A less common step: retiring a deployed task, or validating a task again. */
@@ -202,6 +232,8 @@ export interface TierAdapter {
   getTask(taskId: string): Promise<TaskDetail>;
   /** Returns the folder to start a task from. Throws if the task can't be run there. */
   getRunFolder(task: TaskSummary, environment: Environment): Promise<string>;
+  /** The parameters of the task in a folder. Throws if they can't be read. */
+  getParameters(folder: string): Promise<TaskParameter[]>;
   listRuns(filter?: RunFilter): Promise<RunRecord[]>;
   getRegistry(): Promise<Registry>;
   listLibraries(): Promise<SharedLibrary[]>;

@@ -88,6 +88,27 @@ The scripts need their packages once per workspace: `npm install --prefix <core 
 
 **Run now** always runs the production version, so it's only shown once a task is deployed. Developers also have **Run in Test**, which runs the task's copy in `Test`.
 
+If the task's `manifest.yaml` lists `parameters`, the app shows a form first. Test and Production each use the list of their own version.
+
+```yaml
+parameters:
+  - name: period # The task receives it as: node run.js --period 08-2026
+    label: Month
+    type: month # text, number, date, month, or list
+    required: true
+    default: last-month # For a date: today or yesterday. For a month: this-month or last-month. Or a value.
+    format: MM-YYYY # Only for a date or a month. Without it: YYYY-MM-DD or YYYY-MM.
+  - name: carrier
+    label: Carrier
+    type: list
+    options: [UPS, DHL]
+    help: 'Empty: all carriers'
+```
+
+- The app checks the values before the task starts. An optional value that is empty isn't passed.
+- The values are kept in the run history, so passwords and keys don't belong here.
+- A task that reads parameters without listing them starts without any, because the app can't detect that. The validation checks the list against the code.
+
 ## Tools
 
 In developer mode, the Tools screen shows the programs that the app and its tasks use, whether they are installed, and how to get the missing ones. The app never installs anything itself.

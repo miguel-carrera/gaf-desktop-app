@@ -66,6 +66,35 @@ describe('RunManager', () => {
     await expect(manager.output('../../secret')).rejects.toThrow('not started by the app');
   });
 
+  it('passes parameters on unchanged, and remembers them', async () => {
+    await writeFile(
+      path.join(root, 'run.js'),
+      'console.log(JSON.stringify(process.argv.slice(2)))',
+    );
+    const parameters = [
+      { name: 'period', label: 'Month', value: '08-2026', text: 'August' },
+      { name: 'note', label: 'Note', value: 'a "b" $HOME; echo x & %PATH%' },
+    ];
+    const { id } = manager.start({
+      libraryPath: '/library',
+      taskId: 'task',
+      taskName: 'Task',
+      environment: 'test',
+      folder: root,
+      nodePath: process.execPath,
+      parameters,
+    });
+    await ended(id);
+    expect(JSON.parse((await manager.output(id)).text)).toEqual([
+      '--period',
+      '08-2026',
+      '--note',
+      'a "b" $HOME; echo x & %PATH%',
+    ]);
+    manager = await open();
+    expect(manager.get(id)?.parameters).toEqual(parameters);
+  });
+
   it('refuses a second run of the same task until the first ends', async () => {
     const { id } = await start("console.log('ready'); setInterval(() => {}, 1000);");
     await expect(start('')).rejects.toThrow('already running');

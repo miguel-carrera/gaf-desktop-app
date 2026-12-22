@@ -40,7 +40,7 @@ Before proceeding to Phase 2, you must have:
 2. **Task Manifest** (`manifest.yaml`) — The "Technical Map"
    - Location: `Test/{task_id}/manifest.yaml` (relative to automations library root)
    - Template: `templates/task-manifest-template.yaml`
-   - Contains: task_id, storage_dependencies, failure_protocol
+   - Contains: task_id, storage_dependencies, failure_protocol, and optional parameters (what the user enters for each run)
 
 3. **Mapping to Storage Registry (via scripts)**
    - All data sources must exist in `storage-map.yaml` and `data-dictionary.yaml` before proceeding

@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { z } from 'zod';
-import type { Environment, RunOutput } from '../adapter/types';
+import type { Environment, RunOutput, RunParameter } from '../adapter/types';
 import { killTree } from '../node/programs';
 
 /** How long a stopped task gets to finish by itself before it is forced to end. */
@@ -30,6 +30,16 @@ const recordSchema = z.object({
   /** Why the process couldn't start. */
   startError: z.string().optional(),
   outputTruncated: z.boolean().default(false),
+  parameters: z
+    .array(
+      z.object({
+        name: z.string(),
+        label: z.string(),
+        value: z.string(),
+        text: z.string().exactOptional(),
+      }),
+    )
+    .default([]),
 });
 
 type StoredRun = z.infer<typeof recordSchema>;
@@ -48,6 +58,8 @@ export interface StartRunOptions {
   /** The folder with run.js. */
   folder: string;
   nodePath: string;
+  /** What the user entered, already checked. */
+  parameters?: RunParameter[];
   env?: NodeJS.ProcessEnv;
 }
 
@@ -128,21 +140,33 @@ export class RunManager {
 
   /** Starts a task. Throws if this app is already running it in the same environment. */
   start(options: StartRunOptions): ConsoleRun {
-    const { libraryPath, taskId, taskName, environment, folder, nodePath } = options;
+    const {
+      libraryPath,
+      taskId,
+      taskName,
+      environment,
+      folder,
+      nodePath,
+      parameters = [],
+    } = options;
     const isSame = (run: ConsoleRun) =>
       run.libraryPath === libraryPath && run.taskId === taskId && run.environment === environment;
     if (this.active.some(isSame)) throw new Error('This task is already running.');
 
     const id = randomUUID();
     const startedAt = new Date().toISOString();
-    const child = spawn(nodePath, ['run.js'], {
-      cwd: folder,
-      env: childEnvironment(options.env ?? process.env, nodePath),
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-      // Gives the task its own process group, so that Stop also ends what the task started.
-      detached: process.platform !== 'win32',
-    });
+    const child = spawn(
+      nodePath,
+      ['run.js', ...parameters.flatMap(({ name, value }) => [`--${name}`, value])],
+      {
+        cwd: folder,
+        env: childEnvironment(options.env ?? process.env, nodePath),
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        // Gives the task its own process group, so that Stop also ends what the task started.
+        detached: process.platform !== 'win32',
+      },
+    );
     const live: LiveRun = { child, output: '', truncated: false, finished: Promise.resolve() };
     for (const stream of [child.stdout, child.stderr]) {
       stream?.setEncoding('utf8').on('data', (text: string) => this.#addOutput(id, live, text));
@@ -156,6 +180,7 @@ export class RunManager {
       startedAt,
       stoppedByUser: false,
       outputTruncated: false,
+      parameters,
       ...(child.pid !== undefined && { pid: child.pid }),
     };
     this.#records.set(id, record);

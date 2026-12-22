@@ -1,5 +1,6 @@
 import {
   BaseAdapter,
+  checkValues,
   findNode,
   findUnfinishedRun,
   type ConsoleRun,
@@ -31,7 +32,11 @@ export class RunService {
     private readonly openRun: (link: RunLink) => void,
   ) {}
 
-  async start(taskId: string, environment: Environment): Promise<string | null> {
+  async start(
+    taskId: string,
+    environment: Environment,
+    values: Record<string, string> = {},
+  ): Promise<string | null> {
     if (environment !== 'test' && environment !== 'production') {
       throw new Error('Unknown environment.');
     }
@@ -43,6 +48,8 @@ export class RunService {
     const task = tasks.find(({ id }) => id === taskId);
     if (!task) throw new Error(`Task not found: ${taskId}`);
     const folder = await adapter.getRunFolder(task, environment);
+    // Read again, because the form may show an older version of the task.
+    const parameters = checkValues(await adapter.getParameters(folder), values);
 
     const node = await findNode({ savedPath: settings.settings.nodePath });
     if (!node.path || !node.supported) {
@@ -68,7 +75,15 @@ export class RunService {
     const { libraryPath } = active;
     const { name: taskName } = task;
     const nodePath = node.path;
-    return this.manager.start({ libraryPath, taskId, taskName, environment, folder, nodePath }).id;
+    return this.manager.start({
+      libraryPath,
+      taskId,
+      taskName,
+      environment,
+      folder,
+      nodePath,
+      parameters,
+    }).id;
   }
 
   async stop(runId: string): Promise<boolean> {

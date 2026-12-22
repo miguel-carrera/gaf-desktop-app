@@ -15,6 +15,22 @@ shared_dependencies:
   - name: log-writer
     folder: clients/log-writer_v1.0.0
 
+# What the user can enter before a run. The task receives each one as --name value.
+parameters:
+  - name: show
+    label: Products to report
+    type: list
+    options:
+      - { value: low, label: Below their minimum }
+      - { value: empty, label: Out of stock }
+    default: low
+    required: true
+  - name: date
+    label: Report date
+    type: date
+    default: today
+    help: "Written in the report. Empty: no date."
+
 failure_protocol:
   on_data_missing: "Log the run as failed; notify Warehouse."
   on_system_failure: "Create an incident report; notify Warehouse."

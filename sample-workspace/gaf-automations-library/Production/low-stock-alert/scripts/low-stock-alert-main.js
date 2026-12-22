@@ -25,11 +25,15 @@ function writeJson(environment, name, data) {
   console.log(`Wrote ${name}`);
 }
 
-async function runTask({ environment }) {
+async function runTask({ environment, show = 'low', date }) {
+  if (show !== 'low' && show !== 'empty') throw new Error('--show must be low or empty');
   const rows = readCsv(path.join(workFolder(environment, 'input'), 'stock.csv'));
-  const low = rows.filter((row) => Number(row.quantity) < Number(row.minimum));
-  console.log(`${low.length} of ${rows.length} products are below their minimum`);
-  writeJson(environment, 'alerts.json', low);
+  const products = rows.filter(({ quantity, minimum }) =>
+    show === 'empty' ? Number(quantity) <= 0 : Number(quantity) < Number(minimum),
+  );
+  const description = show === 'empty' ? 'out of stock' : 'below their minimum';
+  console.log(`${products.length} of ${rows.length} products are ${description}`);
+  writeJson(environment, 'alerts.json', date ? { date, products } : products);
 }
 
 module.exports = { runTask };

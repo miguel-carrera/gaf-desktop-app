@@ -60,6 +60,7 @@ ask explicitly — do not assume or use placeholders except where noted.
 | `storage_dependencies` | Each: `storage_id`, `entities[]`, `access[]` |
 | `shared_dependencies` | Each: `name`, `folder` (must be published `_v<n.n.n>`) |
 | `failure_protocol` | What to do on data missing or system failure |
+| `parameters` | What the user must or can enter for each run, such as a month. Ask whether there is anything; `none` is a valid answer |
 | `effort_time` | Current manual time this task replaces |
 | `logic_steps` | Ordered step-by-step execution logic |
 | `hard_constraints` | What must never happen |
@@ -140,6 +141,16 @@ shared_dependencies:
   - name: {lib-name}
     folder: {category}/{lib-name}_v{n.n.n}   # must be a published versioned folder
 
+parameters:                           # leave out if the user enters nothing
+  - name: {parameter-name}            # run.js receives it as --{parameter-name} value
+    label: "{Label}"
+    type: month                       # text | number | date | month | list
+    required: true
+    default: last-month               # optional
+    format: YYYY-MM                   # optional, only for date and month
+    # options: [A, B]                 # only for list, and required there
+    # help: "Empty: the last 30 days" # say what happens without an optional value
+
 failure_protocol:
   on_data_missing: "{protocol}"
   on_system_failure: "{protocol}"
@@ -149,6 +160,10 @@ failure_protocol:
 - `storage_id` values must match keys in `storage-map.yaml`
 - `shared_dependencies` must reference published versioned folders (`_v<n.n.n>`). If a dependency is still in development, note it as a `TODO` and do not proceed to implementation until it is published.
 - Do not list storage nodes or entities not confirmed in Step 1.
+- `parameters` must list every command-line option that `run.js` reads, and nothing else. GAF Console builds its form from this list and starts the task with `node run.js --name value`.
+  - Relative defaults: `today` and `yesterday` for a date, `this-month` and `last-month` for a month. Otherwise write dates as `YYYY-MM-DD` and months as `YYYY-MM`; `format` only changes what `run.js` receives.
+  - An optional parameter that is left empty is not passed, so `run.js` must handle its absence.
+  - Never list secrets or the environment. Values are kept in the run history, and the environment comes from the task's folder.
 
 ---
 
@@ -174,6 +189,8 @@ const { runTask } = require('./scripts/{task_id}-main');
   }
 })();
 ```
+
+If the manifest has `parameters`, read them in `run.js` as `--name value`, check each value (required, format, allowed options) before any work starts, and pass them to `runTask`.
 
 Create `scripts/{task_id}-main.js` as a stub:
 ```js

@@ -90,6 +90,7 @@ const detail = (id: string): TaskDetail => ({
   folder: `/shop/library/${id}`,
   files: ['run.js'],
   runnableIn: ['test', 'production'],
+  parameters: {},
   unpublishedLibraries: [],
   automationDoc:
     '---\nSTATUS: Active\n---\n# Guide title\n[Site](https://example.com)\n\n<script>x</script>',
@@ -533,6 +534,66 @@ it('offers Run now only for a deployed task', async () => {
   act(() => notify(['tasks']));
   await press('Run now');
   expect(startRun).toHaveBeenCalledWith('New Report', 'production');
+});
+
+describe('a task with parameters', () => {
+  const period = { name: 'period', label: 'Month', type: 'month', required: true } as const;
+  const options = ['UPS', 'DHL'].map((value) => ({ value, label: value }));
+  const carrier = { name: 'carrier', label: 'Carrier', type: 'list', required: false } as const;
+  const getTask: GafApi['getTask'] = (id) =>
+    Promise.resolve({
+      ...detail(id),
+      parameters: {
+        test: [
+          { ...period, default: '2026-08' },
+          { ...carrier, options, help: 'Empty: all' },
+        ],
+        production: [period],
+      },
+    });
+
+  it('asks for them first, and passes them on', async () => {
+    const startRun = vi.fn(() => Promise.resolve('new'));
+    const parameters = [{ name: 'period', label: 'Month', value: '08-2026' }];
+    const listRuns = () => Promise.resolve([run('new', { parameters })]);
+    renderApp({ ...developer, startRun, getTask, listRuns });
+    await press('Sales Summary');
+    await press('Run in Test');
+    const form = await screen.findByRole('form', { name: 'Run Sales Summary in Test' });
+    expect(startRun).not.toHaveBeenCalled();
+    expect(within(form).getByLabelText<HTMLInputElement>('Month').value).toBe('2026-08');
+    expect(form.textContent).toContain('Empty: all');
+    fireEvent.change(within(form).getByLabelText(/Carrier/), { target: { value: 'DHL' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Start' }));
+    await vi.waitFor(() =>
+      expect(startRun).toHaveBeenCalledWith('Sales Summary', 'test', {
+        period: '2026-08',
+        carrier: 'DHL',
+      }),
+    );
+    expect((await screen.findAllByText('Month: 08-2026')).length).toBeGreaterThan(0);
+  });
+
+  it('shows the form of the production version, and doesn’t start without a value', async () => {
+    const startRun = vi.fn(() => Promise.reject(new Error('Month is missing.')));
+    renderApp({ startRun, getTask });
+    await press('Sales Summary');
+    await press('Run now');
+    const form = await screen.findByRole('form', { name: 'Run Sales Summary in production' });
+    expect(within(form).queryByLabelText(/Carrier/)).toBeNull();
+    fireEvent.click(within(form).getByRole('button', { name: 'Start' }));
+    expect(startRun).not.toHaveBeenCalled();
+
+    // The main process checks again, and what was entered stays.
+    const month = within(form).getByLabelText<HTMLInputElement>('Month');
+    fireEvent.change(month, { target: { value: '2026-07' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Start' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Month is missing.');
+    expect(month.value).toBe('2026-07');
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });
 
 it('stays on the overview when the user cancels the start', async () => {
