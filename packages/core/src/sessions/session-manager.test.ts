@@ -242,8 +242,8 @@ describe('a session about a task', () => {
     name: 'Renamer',
     status: 'IN_DEVELOPMENT',
     dataPaths: {
-      test: { input: 'work/Test/input/Renamer', output: 'work/Test/output/Renamer' },
-      production: { input: 'work/Production/input/Renamer', output: 'work/Production/output/R' },
+      test: { input: ['work/Test/input/Renamer', 'imports'], output: 'none' as const },
+      production: { input: ['work/Production/input/Renamer'] },
     },
   };
   const approved = '# Renamer\n- **STATUS**: IN_DEVELOPMENT\nList the names.\n';
@@ -271,7 +271,10 @@ describe('a session about a task', () => {
     expect(manager.list(shop)[0]?.task).toEqual({ id: 'renamer', name: 'Renamer' });
     expect(calls[0]?.prompt).toContain('Task status now: IN_DEVELOPMENT');
     expect(calls[0]?.instructions).toContain('Renamer (renamer)');
-    expect(calls[0]?.instructions).toContain('Input: work/Test/input/Renamer for Test');
+    expect(calls[0]?.instructions).toContain(
+      'Input: work/Test/input/Renamer or imports for Test, work/Production/input/Renamer for ' +
+        'Production. Output: not on this computer for Test, not defined for Production.',
+    );
     // The note is for Claude, not part of what the user wrote.
     expect(manager.get(id).entries).toEqual([{ kind: 'user', text: 'Go' }]);
   });

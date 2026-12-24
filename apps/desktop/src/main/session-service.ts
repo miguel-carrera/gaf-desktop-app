@@ -70,13 +70,12 @@ export class SessionService {
     const task = await new BaseActions(active, adapter).checkNewTask(input);
     // Before the files are copied, because Claude Code may not be ready.
     const options = await this.#prepare(task.id, task);
+    const folder = input.filesFolder ?? '';
     const copied = input.files?.length
-      ? await this.files.copy(active, task.id, 'test', input.files)
+      ? await this.files.copy(active, task.id, 'test', folder, input.files)
       : [];
     if (!copied) return null;
-    const note = copied.length
-      ? `\n\nInput files, already in ${options.task?.dataPaths?.test.input}: ${copied.join(', ')}`
-      : '';
+    const note = copied.length ? `\n\nInput files, already in ${folder}: ${copied.join(', ')}` : '';
     const message = `Create the task ${task.name} (${task.id}) from this text:\n\n${request}${note}`;
     return this.manager.start(active, message, options);
   }
@@ -113,7 +112,9 @@ export class SessionService {
   async #findTask(taskId: string, newTask?: SessionTask): Promise<TaskContext> {
     const { tasks } = await this.workspaces.adapter.listTasks();
     const task = tasks.find(({ id }) => id === taskId);
-    const dataPaths = await readDataPaths(this.workspaces.active.brainPath, taskId);
+    const { brainPath, libraryPath } = this.workspaces.active;
+    // A mistake in the definition must not stop a session, because Claude can correct it.
+    const dataPaths = await readDataPaths(brainPath, libraryPath, taskId).catch(() => undefined);
     if (!task && newTask) return { ...newTask, status: 'NEW', dataPaths };
     if (!task) throw new Error(`Task not found: ${taskId}`);
     return { id: task.id, name: task.name, status: task.status, dataPaths };

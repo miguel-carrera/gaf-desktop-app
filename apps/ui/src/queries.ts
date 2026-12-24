@@ -1,5 +1,5 @@
 import type { ActionRecord, RunFilter, WorkspaceState } from '@gaf/console-core/ipc';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 const REFRESH_MS = 60_000;
@@ -45,6 +45,15 @@ export const useTaskFiles = (workspaceId: string, taskId: string) =>
     queryKey: ['files', workspaceId, taskId],
     queryFn: () => window.gaf.listFiles(taskId),
     refetchOnWindowFocus: 'always',
+  });
+
+/** Where the workspace keeps the input files of a task that doesn't exist yet. */
+export const useNewTaskFiles = (taskId: string) =>
+  useQuery({
+    // The user can type an ID that isn't one yet, but a letter is enough to find the pattern.
+    queryKey: ['files', 'new', taskId],
+    queryFn: () => window.gaf.listNewTaskFiles(taskId),
+    placeholderData: keepPreviousData,
   });
 
 /** What a run printed. The "runs" key reloads it when the run ends. */

@@ -69,11 +69,14 @@ The app runs a task with the user's own Node, in the task's folder. It keeps a r
 
 ### Files of a task
 
-The **Files** tab of a task shows the files that it reads and writes on this computer, in the framework's folders: `work/Test/input/SummarizeSales` for the task `summarize-sales`, and the same for `output` and `Production`. The pattern comes from `local_filesystem` in the workspace's `project-config.yaml`.
+The **Files** tab of a task shows the files that it reads and writes on this computer. The folders come from `local_files` in the task's `manifest.yaml`, or else from `local_filesystem` in the workspace's `project-config.yaml`. The rules are in the framework's `docs/operational-workflows.md`, section 0.
 
+- If a folder depends on a value of the run, such as `work/{env}/{client_id}/{task_id}`, the user chooses one of the existing folders, or enters a new client.
+- If neither file defines a folder, the app doesn't guess: it says so, and offers no **Add files**. In a session, Claude suggests a folder and asks.
 - **Add files** copies the chosen files to the input folder, and creates it if needed. It asks before it replaces a file. **Open folder** shows the folder in Finder or Explorer.
+- The app refuses folders outside the library and in `Test`, `Production`, `shared`, and `logs`, also through links.
 - Read-only users only see and add production files.
-- A deploy doesn't copy these files, and Git ignores the `work` folder.
+- A deploy doesn't copy these files. In a new workspace, Git ignores the `work` and `imports` folders.
 
 ## Changing tasks
 

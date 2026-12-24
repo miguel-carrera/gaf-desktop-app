@@ -93,6 +93,8 @@ node scripts/render-data-dictionary.js
 | `update-allowed-values.js <payload.json>` | `schemas/allowed-values.md` |
 | `update-db-schema.js <payload.json>` | `schemas/db-tables.sql` |
 
+**Local files:** `{ "local_filesystem": { "inputs_path": "...", "outputs_path": "..." } }` changes where the workspace's tasks keep files on this computer. Only the given paths change. See `docs/operational-workflows.md` §0.
+
 **Allowed values payload:** `{ "intro": "...", "sections": [{ "title", "description?", "values": [{ "value", "meaning" }] }] }`  
 Canonical copy: `allowed-values-payload.json` (used to regenerate `schemas/allowed-values.md`). `allowed-values-payload.example.json` mirrors it for documentation.
 

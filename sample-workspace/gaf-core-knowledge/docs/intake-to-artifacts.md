@@ -23,7 +23,7 @@
 | **2. Purpose** | Objective of the task, business goal | Task definition | Section 2 (PURPOSE_AND_OBJECTIVE), SUCCESS_METRIC |
 | | | Automation doc | OBJECTIVE, KPI & IMPACT |
 | **3. Source of Truth** | Required data points, USoT location, verification rules | Task definition | Section 3 (DATA_INTEGRATION): STORAGE_ID, ENTITY, REQUIRED_FIELDS, DATA_INTEGRITY_CHECK |
-| | | Manifest | storage_dependencies (storage_id, entities, access) |
+| | | Manifest | storage_dependencies (storage_id, entities, access); optional `local_files` if the task's files on this computer aren't in the workspace's folders |
 | | | Data dictionary + storage-map | Ensure entities exist (via `register-storage-node.js`, `register-entity.js`; see [brain-write-policy.md](./brain-write-policy.md)) |
 | | | Task registry | Register task via `register-task.js` when onboarding (status `DRAFT` / `APPROVED`) |
 | **4. Logic & trigger** | Trigger, step-by-step logic, hard constraints | Task definition | Section 4 (EXECUTION_LOGIC): TRIGGER, LOGIC_STEPS, HARD_CONSTRAINTS |
@@ -66,6 +66,7 @@ Follow these steps to complete Phase 1 (Intake & Documentation):
    - **Critical:** Declare all `storage_dependencies` (storage_id, entities, access) from USoT location
    - Include optional `failure_protocol` if specified
    - Include optional `parameters` if the user must or can enter something for each run
+   - Include optional `local_files` if the task keeps files on this computer in other folders than the workspace's (see [operational-workflows.md](./operational-workflows.md) §0)
 
 5. **Map to Storage Registry (scripts)** — Verify and map all data sources:
    - Read `storage-registry/storage-map.yaml` and `data-dictionary.yaml` (generated `data-dictionary.md` for review)
@@ -92,6 +93,7 @@ Before proceeding to Phase 2 (Implementation), verify:
 - [ ] Task folder created in `Test/{task_id}/`
 - [ ] Task definition created (`task-definition.md`) with all 5 sections complete
 - [ ] Manifest created (`manifest.yaml`) with all storage_dependencies declared
+- [ ] Local input and output folders are defined, in `project-config.yaml` or in the manifest's `local_files`
 - [ ] All STORAGE_ID values match keys in `storage-map.yaml`
 - [ ] All ENTITY values exist in `storage-map.yaml` and `data-dictionary.yaml`
 - [ ] Task registered in catalog via `register-task.js` when applicable

@@ -120,12 +120,14 @@ No `parameters` and no options in the code is a pass.
 
 ## Check 4c — Local Files
 
-Only if the task reads or writes files on the computer. The folders come from core-knowledge's `project-config.yaml` → `local_filesystem`, by default `work/{Test|Production}/{input|output}/{TaskFolder}/` in the automations library, where `{TaskFolder}` is the PascalCase of `task_id`:
+Only if the task reads or writes files on the computer. For input and output separately, the folders are defined by `local_files` in `manifest.yaml`, or else by `local_filesystem` in core-knowledge's `project-config.yaml`. Fill in `{env}`, `{task_id}`, and `{task_folder}` (PascalCase of `task_id`); any other placeholder, such as `{client_id}`, is a value of the run.
 
 1. The code or a document uses the task folder for data, or data files are in it → **Critical**. Test data for automated tests is fine.
-2. The code always uses the folder of one environment → **Critical**: production would read or write Test files, or the other way round.
-3. Another folder is used → **Warning**, unless the task definition says why.
-4. The documents and the code name different folders → **Critical**.
+2. The code uses a folder that neither file defines, or another one than they define → **Critical**. Fix the definition or the code, whichever is wrong.
+3. The definition has `{env}`, but the code always uses the folder of one environment → **Critical**: production would read or write Test files, or the other way round.
+4. The definition has no `{env}` → **Warning**, unless the task definition says why both environments share the folder.
+5. `none`, but the code reads or writes local files → **Critical**. Temporary files and caches that the task can create again are fine.
+6. The documents name different folders than the definition → **Critical**.
 
 ---
 

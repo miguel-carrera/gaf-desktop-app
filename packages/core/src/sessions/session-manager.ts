@@ -148,6 +148,26 @@ export interface TurnOptions {
   task?: TaskContext | undefined;
 }
 
+/** Tells Claude where the local files of a task belong. */
+function fileNotes(taskId: string, dataPaths: DataPaths | undefined): string[] {
+  const describe = (kind: 'input' | 'output') => {
+    const [test, production] = [dataPaths?.test[kind], dataPaths?.production[kind]];
+    if (!test && !production) return 'not defined';
+    const show = (patterns: typeof test) =>
+      Array.isArray(patterns)
+        ? patterns.join(' or ')
+        : patterns
+          ? 'not on this computer'
+          : 'not defined';
+    return `${show(test)} for Test, ${show(production)} for Production`;
+  };
+  return [
+    `Local files of this task, in folders of the automations library. Input: ${describe('input')}. Output: ${describe('output')}. This comes from local_files in the task’s manifest.yaml, or else from local_filesystem in project-config.yaml. A placeholder such as {client_id} is a value of the run.`,
+    `Use exactly these folders in the documents and in the code, which chooses the one of its environment. Never keep data in Test/${taskId}, and never suggest it. If this task needs other folders, define them in its manifest.yaml, for example local_files: { input: "imports/zalando", output: "work/{env}/{client_id}/{task_id}" }. A value can also be a list, or none for files that aren’t on this computer. {env}, {task_id}, and {task_folder} are filled in. If the task has local files and their folder is not defined, don’t guess: see how similar tasks do it, suggest a folder, ask the user, and then define it. A deploy doesn’t copy these files.`,
+    'If an input file isn’t there, ask the user to add it with "Add files" in the Files tab of the task’s page, and don’t give them commands for it. That needs a defined folder. Once the file is there, read the names of its columns yourself instead of asking.',
+  ];
+}
+
 /** Tells Claude where things are, so that it doesn't have to search. */
 function workspaceNotes(
   { brainPath, libraryPath, task }: StoredSession,
@@ -173,12 +193,7 @@ function workspaceNotes(
       ? [
           `This session is about one task: ${task.name} (${task.id}), in Test/${task.id}. Only change files of this task.`,
           `To register the task or change its status, use the ${CONSOLE_SERVER} tools register_task and set_task_status. They run the framework’s script after the user confirms, and refuse steps that aren’t possible yet.`,
-          ...(dataPaths
-            ? [
-                `Local files of this task belong in these folders of the automations library, as project-config.yaml says. Input: ${dataPaths.test.input} for Test, ${dataPaths.production.input} for Production. Output: ${dataPaths.test.output} for Test, ${dataPaths.production.output} for Production. Never keep data in Test/${task.id} or anywhere else, and never suggest it. Only if the task’s definition already names another place, keep that one and tell the user. Write these folders in the task’s documents, and let the code choose the one of its environment. A deploy doesn’t copy these files.`,
-                'If an input file isn’t there, ask the user to add it with "Add files" in the Files tab of the task’s page, and don’t give them commands for it. The app copies it to the right folder. Once it’s there, read the names of its columns yourself instead of asking.',
-              ]
-            : []),
+          ...fileNotes(task.id, dataPaths),
           'To validate the task, go through every check of the Phase 3 checklist, run the task in Test, and show the user the result and the proof of each check. Never report a check as passed without proof. Save the results with save_validation_report. If nothing failed, ask for the status VALIDATED with set_task_status.',
           'If the user enters something for each run, such as a month, list it under parameters in manifest.yaml: name, label, type (text, number, date, month, or list), required, and optionally default, options, format, and help. The app builds a form from that list and runs node run.js --name value. The list must match what the code reads. Never list secrets.',
           'First read its definition and code. If it is unclear or incomplete what the task should do, ask before you build.',

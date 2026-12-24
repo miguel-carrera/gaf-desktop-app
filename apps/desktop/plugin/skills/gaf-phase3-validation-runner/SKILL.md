@@ -99,7 +99,7 @@ Patterns to search: `password`, `secret`, `api_key`, `apikey`, `token`, `auth`, 
 - [ ] Every data source read or written in runtime code is declared in `manifest.yaml` → `storage_dependencies`.
 - [ ] No access to storage nodes or entities outside the manifest.
 - [ ] No reads from `gaf-core-knowledge` at runtime (boundary check).
-- [ ] Local input and output files use the folders from `project-config.yaml` → `local_filesystem` (by default `work/{Test|Production}/{input|output}/{TaskFolder}/`), for the environment that the task runs in. None are in the task folder. Another folder is only fine if the task definition says why.
+- [ ] Local input and output files use the folders that `local_files` in `manifest.yaml` defines, or else `project-config.yaml` → `local_filesystem`, for the environment that the task runs in. None are in the task folder, and the code uses no folder that isn't defined.
 
 **Evidence:** List each storage access in code and confirm its manifest declaration.
 

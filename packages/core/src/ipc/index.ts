@@ -13,6 +13,7 @@ import type {
   RunOutput,
   RunRecord,
   SharedLibrary,
+  DataPlaces,
   TaskData,
   TaskDetail,
   TaskList,
@@ -190,6 +191,8 @@ export interface NewTask {
   request: string;
   /** Files from `chooseFiles`, which are copied to the task's input folder in Test. */
   files?: string[];
+  /** The input folder for the files, which the workspace defines. */
+  filesFolder?: string;
 }
 
 /** A task definition that no longer says what the user approved. */
@@ -232,9 +235,13 @@ export interface IpcContract {
   // In read-only mode, the "files:" channels only work for production.
   'files:list': { args: [taskId: string]; result: TaskData };
   'files:choose': { args: []; result: string[] };
-  'files:add': { args: [taskId: string, environment: Environment]; result: boolean };
+  'files:list-new': { args: [taskId: string]; result: DataPlaces };
+  'files:add': {
+    args: [taskId: string, environment: Environment, folder: string];
+    result: boolean;
+  };
   'files:open-folder': {
-    args: [taskId: string, environment: Environment, kind: 'input' | 'output'];
+    args: [taskId: string, environment: Environment, kind: 'input' | 'output', folder: string];
     result: void;
   };
   'registry:get': { args: []; result: Registry };
@@ -322,15 +329,18 @@ export interface GafApi {
   onOpenRun(callback: (link: RunLink) => void): () => void;
   /** The files that a task reads and writes, in the framework's folders. */
   listFiles(taskId: string): Promise<TaskData>;
+  /** Where the workspace keeps the input files of a task in Test that doesn't exist yet. */
+  listNewTaskFiles(taskId: string): Promise<DataPlaces>;
   /** Opens a file picker. Returns an empty list if the user cancels. */
   chooseFiles(): Promise<string[]>;
   /** Lets the user choose files, and copies them to the task's input folder. */
-  addFiles(taskId: string, environment: Environment): Promise<boolean>;
+  addFiles(taskId: string, environment: Environment, folder: string): Promise<boolean>;
   /** Shows a folder in Finder or Explorer, and creates it if needed. */
   openFilesFolder(
     taskId: string,
     environment: Environment,
     kind: 'input' | 'output',
+    folder: string,
   ): Promise<void>;
   getRegistry(): Promise<Registry>;
   listLibraries(): Promise<SharedLibrary[]>;

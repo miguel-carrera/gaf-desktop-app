@@ -61,6 +61,7 @@ ask explicitly — do not assume or use placeholders except where noted.
 | `shared_dependencies` | Each: `name`, `folder` (must be published `_v<n.n.n>`) |
 | `failure_protocol` | What to do on data missing or system failure |
 | `parameters` | What the user must or can enter for each run, such as a month. Ask whether there is anything; `none` is a valid answer |
+| `local_files` | Whether it reads or writes files on this computer, and where. See Step 2 |
 | `effort_time` | Current manual time this task replaces |
 | `logic_steps` | Ordered step-by-step execution logic |
 | `hard_constraints` | What must never happen |
@@ -101,18 +102,20 @@ Path is relative to the automations library root.
 
 ### Local input and output files
 
-If the task reads or writes files on the computer, they never go in the task folder. Read `local_filesystem` in core-knowledge's `project-config.yaml` for the pattern. The default, relative to the automations library root, is:
+If the task reads or writes files on the computer, find their folders in this order, separately for input and output:
 
-```
-work/{Test|Production}/input/{TaskFolder}/
-work/{Test|Production}/output/{TaskFolder}/
-```
+1. `local_files` in the task's `manifest.yaml`.
+2. `local_filesystem` in core-knowledge's `project-config.yaml` (`inputs_path`, `outputs_path`). Workspaces differ: never assume a pattern that you didn't read there.
+3. If neither defines it, don't guess. Look at how similar tasks in the library do it, propose a folder, and ask the user. Then define it under `local_files`.
 
-`{TaskFolder}` is the PascalCase of `task_id`: `summarize-sales` → `SummarizeSales`.
+Folders are relative to the automations library root. In a pattern, `{env}` is `Test` or `Production`, `{task_id}` is the ID, and `{task_folder}` is its PascalCase (`summarize-sales` → `SummarizeSales`). Any other placeholder, such as `{client_id}`, is a value that differs per run.
 
-- When you ask the user for a file or a sample, name the Test input folder. Never suggest the task folder or a new folder.
-- Create the four folders. In GAF Console, don't: the user adds the files with **Add files** in the task's **Files** tab, and the app creates the folders.
-- Write the folders in `task-definition.md` and `automation-doc.md`. The code must choose the one of its environment.
+- If the task needs other folders than the workspace's, write only those under `local_files`. `none` means that there are no such files on this computer, for example because they are in Google Drive.
+- They are never in the task folder, or anywhere below `Test/`, `Production/`, `shared/`, or `logs/`.
+- When you ask the user for a file or a sample, name the Test input folder.
+- Create the folders that have no placeholder left. In GAF Console, don't: the user adds the files with **Add files** in the task's **Files** tab, and the app creates the folders.
+- Write the folders in `task-definition.md` and `automation-doc.md`. The code must choose the one of its environment, and of the run's value.
+- If a folder has no `{env}`, Test and Production share it. Confirm that with the user.
 - If the file is already there, read its column names instead of asking for them.
 - A deploy doesn't copy these files. Production needs its own input files.
 
@@ -167,6 +170,10 @@ parameters:                           # leave out if the user enters nothing
     format: YYYY-MM                   # optional, only for date and month
     # options: [A, B]                 # only for list, and required there
     # help: "Empty: the last 30 days" # say what happens without an optional value
+
+local_files:                          # leave out what follows project-config.yaml
+  input: {folder}                     # one folder, a list, or none
+  output: {folder}
 
 failure_protocol:
   on_data_missing: "{protocol}"
@@ -303,7 +310,7 @@ Present a summary and get explicit user sign-off before marking Phase 1 complete
 - [ ] manifest.yaml created with all storage_dependencies declared
 - [ ] All STORAGE_ID values confirmed in storage-map.yaml
 - [ ] All ENTITY values confirmed in data-dictionary.yaml
-- [ ] Local input and output files, if any, use the `work/` folders from `project-config.yaml`
+- [ ] Folders of local input and output files, if any, are defined in `local_files` or `project-config.yaml`
 - [ ] run.js and scripts/ stub created
 - [ ] automation-doc.md created
 - [ ] Task registered in catalog via register-task.js (status: DRAFT)
@@ -332,6 +339,6 @@ Return:
 - Do not invent storage nodes, entities, schema fields, or credentials.
 - Do not create a separate task folder or Task Registry entry for internal sub-task modules (MID_COMPLEX/COMPLEX). All modules for the same `task_id` live inside the single `Test/{task_id}/scripts/` folder.
 - Keep STATUS at `DRAFT` during Phase 1. Set `APPROVED` only after the user approves the documentation.
-- Do not keep input or output files in the task folder, or in any folder other than the ones from `project-config.yaml`.
+- Do not keep input or output files in the task folder, or in a folder that neither `local_files` nor `project-config.yaml` defines.
 - Do not reference development (unpublished) shared library folders in `manifest.yaml`.
 - Never edit governed Brain files (`task-catalog.yaml`, `storage-map.yaml`, `data-dictionary.yaml`, `schemas/`, `project-config.yaml`) directly — always use scripts.

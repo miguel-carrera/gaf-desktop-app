@@ -1,5 +1,5 @@
 import { copyInto, findExisting, openDataFolder, readTaskData } from '@gaf/console-core';
-import type { AppMode, Environment, TaskData, Workspace } from '@gaf/console-core/ipc';
+import type { AppMode, DataPlaces, Environment, TaskData, Workspace } from '@gaf/console-core/ipc';
 import { dialog, shell } from 'electron';
 import { confirm } from './run-service';
 import type { WorkspaceService } from './workspace-service';
@@ -19,6 +19,11 @@ export class FileService {
     return readTaskData(brainPath, libraryPath, taskId);
   }
 
+  async listNew(taskId: string): Promise<DataPlaces> {
+    const { brainPath, libraryPath } = this.workspaces.active;
+    return (await readTaskData(brainPath, libraryPath, taskId)).test.input;
+  }
+
   /** Opens a file picker. Returns nothing if the user cancels. */
   async choose(): Promise<string[]> {
     const { filePaths } = await dialog.showOpenDialog({
@@ -29,22 +34,32 @@ export class FileService {
   }
 
   /** Lets the user choose input files for a task. Returns false if they cancel. */
-  async add(taskId: string, environment: Environment): Promise<boolean> {
+  async add(taskId: string, environment: Environment, folder: string): Promise<boolean> {
     this.#check(environment);
     const workspace = await this.#findWorkspace(taskId);
     const files = await this.choose();
-    return files.length > 0 && (await this.copy(workspace, taskId, environment, files)) !== null;
+    return (
+      files.length > 0 && (await this.copy(workspace, taskId, environment, folder, files)) !== null
+    );
   }
 
   async openFolder(
     taskId: string,
     environment: Environment,
     kind: 'input' | 'output',
+    relative: string,
   ): Promise<void> {
     this.#check(environment);
     if (kind !== 'input' && kind !== 'output') throw new Error('Unknown folder.');
     const { brainPath, libraryPath } = await this.#findWorkspace(taskId);
-    const folder = await openDataFolder(brainPath, libraryPath, taskId, environment, kind);
+    const folder = await openDataFolder(
+      brainPath,
+      libraryPath,
+      taskId,
+      environment,
+      kind,
+      relative,
+    );
     const problem = await shell.openPath(folder);
     if (problem) throw new Error(problem);
   }
@@ -54,18 +69,25 @@ export class FileService {
     { brainPath, libraryPath }: Workspace,
     taskId: string,
     environment: Environment,
+    relative: string,
     files: string[],
   ): Promise<string[] | null> {
     if (!files.every((file) => this.#chosen.has(file))) throw new Error('Choose the files again.');
-    const folder = await openDataFolder(brainPath, libraryPath, taskId, environment, 'input');
+    const folder = await openDataFolder(
+      brainPath,
+      libraryPath,
+      taskId,
+      environment,
+      'input',
+      relative,
+    );
     const existing = await findExisting(folder, files);
     if (existing.length > 0) {
-      const place = environment === 'production' ? 'Production' : 'Test';
       const canReplace = await confirm(
         existing.length === 1
-          ? `Replace ${existing[0]} in ${place}?`
-          : `Replace ${existing.length} files in ${place}?`,
-        `The task’s input folder already has: ${existing.join(', ')}. The current content will be lost.`,
+          ? `Replace ${existing[0]} in ${relative}?`
+          : `Replace ${existing.length} files in ${relative}?`,
+        `The folder already has: ${existing.join(', ')}. The current content will be lost.`,
         'Replace',
       );
       if (!canReplace) return null;

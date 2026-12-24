@@ -2,6 +2,7 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 import type { TaskManifest } from '../adapter/types';
 import { text } from './catalog';
+import { localFilesSchema } from './local-files';
 import { parametersSchema } from './parameters';
 
 export interface TaskDefinition {
@@ -44,6 +45,8 @@ const manifestSchema = z.object({
     .nullish()
     .transform((value) => value ?? {}),
   parameters: parametersSchema,
+  // Only checked here. See task-data.ts.
+  local_files: localFilesSchema,
 });
 
 /** Parses manifest.yaml. Throws if it isn't valid. */

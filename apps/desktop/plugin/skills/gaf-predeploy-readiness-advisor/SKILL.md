@@ -46,7 +46,7 @@ Read `Test/{task_id}/task-definition.md` and `Test/{task_id}/manifest.yaml`:
 - [ ] `Test/{task_id}/run.js` exists.
 - [ ] `Test/{task_id}/automation-doc.md` exists with OBJECTIVE, BUSINESS LOGIC, DATA LINEAGE, and FAILSAFE sections filled (no unresolved TODOs in these sections).
 - [ ] `Test/{task_id}/package.json` exists (Node runtime).
-- [ ] No input or output data is in `Test/{task_id}/`, because a deploy would copy it to Production. Local files belong in the `work/` folders from `project-config.yaml` → `local_filesystem`.
+- [ ] No input or output data is in `Test/{task_id}/`, because a deploy would copy it to Production. Local files belong in the folders that `local_files` in `manifest.yaml` or `project-config.yaml` → `local_filesystem` defines.
 
 **Blocker if any item is missing.**
 

@@ -596,7 +596,7 @@ test('asks before Claude changes anything', async () => {
   const content = (file: string) => readFile(file, 'utf8').catch(() => undefined);
   await answer(1);
   await input.getByRole('button', { name: 'Add files' }).click();
-  await expect.poll(asked).toBe('Replace sales.csv in Test? 1');
+  await expect.poll(asked).toBe('Replace sales.csv in work/Test/input/StockCount? 1');
   await page.waitForTimeout(300);
   expect(await content(copy)).toBe('product,total\n');
   await answer(0);

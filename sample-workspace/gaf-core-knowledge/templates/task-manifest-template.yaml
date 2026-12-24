@@ -40,6 +40,15 @@ parameters:
     options: [UPS, DHL]       # or { value: ups, label: UPS }
     help: "Empty: all carriers"
 
+# Optional: where this task keeps its files on this computer. Leave it out if the task uses the
+# workspace's folders (project-config.yaml -> local_filesystem), or no local files at all.
+# Folders are relative to the automations library, and never inside Test/, Production/, shared/, or logs/.
+# {env}, {task_id}, and {task_folder} are filled in. Any other placeholder, such as {client_id}, is a
+# value that differs per run. Rules: docs/operational-workflows.md, section 0.
+# local_files:
+#   input: [imports/zalando, imports/channel-engine]   # one folder or a list
+#   output: "work/{env}/{client_id}/{task_id}"         # or none: not on this computer, e.g. Google Drive
+
 # What to do when data is missing or the task fails (e.g. notify, fallback). Also document in automation doc FAILSAFE & ERROR HANDLING.
 failure_protocol:
   on_data_missing: "Log to automation log file with status failed; notify #ops on Slack."

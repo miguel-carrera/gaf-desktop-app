@@ -4,24 +4,29 @@
 
 ## 0. Local Filesystem Conventions
 
-All automations that use local file I/O (the default) must follow this folder pattern under the **automations library root** — the project folder that contains `Test/`, `Production/`, `shared/`, and `logs/`. The folder name is project-specific; resolve it via `AUTOMATIONS_LIBRARY_PATH` or `AUTOMATIONS_LIBRARY_DIRNAME` (see `scripts/config.js`). Projects may also record the base path in `project-config.yaml → local_filesystem`.
+Files that an automation reads or writes on the computer belong in folders under the **automations library root** — the project folder that contains `Test/`, `Production/`, `shared/`, and `logs/`. The folder name is project-specific; resolve it via `AUTOMATIONS_LIBRARY_PATH` or `AUTOMATIONS_LIBRARY_DIRNAME` (see `scripts/config.js`).
 
-### Path pattern
+### Which folders a task uses
 
+Input and output are decided separately, in this order:
+
+1. **The task:** `local_files` in its `manifest.yaml`, if it has the `input` or `output` in question.
+2. **The workspace:** `local_filesystem` in `project-config.yaml` (`inputs_path`, `outputs_path`).
+3. **Not defined:** never guess a folder. Read the task's documents and code, or ask the user, and then define it in one of the two places above.
+
+Define the usual pattern for the workspace, and use `local_files` only for a task that differs from it.
+
+### The workspace's pattern
+
+New workspaces start with this one:
+
+```yaml
+local_filesystem:
+  inputs_path: "work/{env}/input/{task_folder}"
+  outputs_path: "work/{env}/output/{task_folder}"
 ```
-{automations-library-root}/work/{env}/{io}/{task_folder}/
-```
 
-| Variable | Values |
-|---|---|
-| `{automations-library-root}` | Project automations library folder (sibling to core-knowledge by convention) |
-| `{env}` | `Test` (NODE_ENV unset or `test`) · `Production` (NODE_ENV=`production`) |
-| `{io}` | `input` · `output` |
-| `{task_folder}` | PascalCase of `task_id` — remove hyphens, capitalise each word |
-
-### Example
-
-`task_id: reporting-client-dashboard` → `task_folder: ReportingClientDashboard`
+For `task_id: reporting-client-dashboard`, that gives:
 
 ```
 work/Test/input/ReportingClientDashboard/      ← user drops input files here
@@ -30,14 +35,42 @@ work/Production/input/ReportingClientDashboard/
 work/Production/output/ReportingClientDashboard/
 ```
 
-Paths above are relative to the automations library root.
+A path can also be `none`, if the workspace's tasks normally have no such files on this computer. To change the pattern, use the script. It only changes the paths that are in the payload:
+
+```bash
+# local-files.json: { "local_filesystem": { "outputs_path": "work/{env}/{client_id}/{task_id}" } }
+node scripts/update-project-config.js local-files.json
+```
+
+### A task's own folders
+
+```yaml
+# manifest.yaml
+local_files:
+  input: [imports/zalando, imports/channel-engine]
+  output: none
+```
+
+- A value is one folder, a list of folders, or `none`: the task has no such files on this computer, for example because they are in Google Drive.
+- What the manifest leaves out follows the workspace's pattern.
+
+### Placeholders
+
+| Placeholder | Meaning |
+|---|---|
+| `{env}` | `Test` (NODE_ENV unset or `test`) · `Production` (NODE_ENV=`production`); the names come from `local_filesystem → env_values` |
+| `{task_id}` | The task's ID, such as `inventory-forecast` |
+| `{task_folder}` | PascalCase of `task_id` — remove hyphens, capitalise each word |
+| Any other, such as `{client_id}` | A value that differs per run. Use lowercase letters, digits, and `_` |
 
 ### Rules
 
-1. **Create all 4 folders during Phase 1 scaffold** — even if Production won't be used immediately.
-2. **Inputs and outputs may be local or remote** — per the task manifest and declared storage nodes. When using local file I/O, read from `input/{task_folder}/` and write to `output/{task_folder}/`.
-3. **Do not use ad-hoc drop folders** — all local file I/O must use this `work/{env}/{io}/{task_folder}/` structure; do not invent parallel `input/`, `inputs/`, or `output/` paths outside `work/`.
-4. **Derive paths at runtime** — task code should resolve `work/` paths from the active environment (`Test` vs `Production`) and `task_id`, typically via a shared path-resolver utility in the task or a published shared library.
+1. **Stay inside the library** — folders are relative to its root, use `/`, and have no `..`. They never start with `Test/`, `Production/`, `shared/`, `logs/`, or a placeholder.
+2. **Never keep data in the task folder** — a deploy would copy it to Production.
+3. **Keep Test and Production apart** — use `{env}`. A folder without it is shared by both, so say in the task definition why that is right.
+4. **Do not use ad-hoc drop folders** — a folder that the code uses must be defined in the manifest or in `project-config.yaml`.
+5. **The code must match the definition** — it resolves the folder from the active environment, the `task_id`, and the run's values. It can't read `project-config.yaml` at runtime, so check both when either changes.
+6. **Create the folders during the Phase 1 scaffold**, for Test and Production. A folder with a placeholder such as `{client_id}` is created when its first value is known.
 
 ---
 

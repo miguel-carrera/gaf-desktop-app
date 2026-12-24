@@ -61,9 +61,10 @@ export function registerIpcHandlers(
   handle('runs:output', (runId) => runs.manager.output(runId));
   handle('files:list', (taskId) => files.list(taskId));
   handle('files:choose', () => files.choose());
-  handle('files:add', (taskId, environment) => files.add(taskId, environment));
-  handle('files:open-folder', (taskId, environment, kind) =>
-    files.openFolder(taskId, environment, kind),
+  handle('files:list-new', (taskId) => files.listNew(taskId));
+  handle('files:add', (taskId, environment, folder) => files.add(taskId, environment, folder));
+  handle('files:open-folder', (taskId, environment, kind, folder) =>
+    files.openFolder(taskId, environment, kind, folder),
   );
   handle('registry:get', () => workspaces.adapter.getRegistry());
   handle('libraries:list', () => workspaces.adapter.listLibraries());

@@ -815,6 +815,8 @@ it('creates a task with Claude from pasted text', async () => {
     ...developer,
     createTask,
     chooseFiles,
+    listNewTaskFiles: (id) =>
+      Promise.resolve({ patterns: [`work/{client_id}/${id}`], folders: [] }),
     getSession: () => Promise.resolve(session),
   });
   await press('New task');
@@ -826,9 +828,12 @@ it('creates a task with Claude from pasted text', async () => {
   await press('Add files');
   await press('Remove old.csv');
   await press('Add files');
+  await type('Client id', 'MB');
   await press('Create with Claude');
   expect((await screen.findByRole('alert')).textContent).toBe('There is already a task.');
   await type('Task ID', 'vendas');
+  // The folder has the ID, so it's asked again.
+  await type('Client id', 'MD');
   await press('Create with Claude');
   expect(await screen.findByRole('heading', { name: 'Fix the report' })).toBeDefined();
   expect(createTask).toHaveBeenLastCalledWith({
@@ -836,6 +841,7 @@ it('creates a task with Claude from pasted text', async () => {
     name: 'Relatório de Vendas!',
     request: 'Every Monday…',
     files: ['/home/a/sales.csv'],
+    filesFolder: 'work/MD/vendas',
   });
 });
 
@@ -843,7 +849,10 @@ it.each([
   ['developer', ['Test', 'Production']],
   ['readonly', ['Production']],
 ])('shows the files of a task in %s mode', async (mode, places) => {
-  const empty = (path: string) => ({ path, files: [] });
+  const empty = (path: string) => ({
+    patterns: [path],
+    folders: [{ path, files: [], hiddenFiles: 0 }],
+  });
   const sales = { name: 'sales.csv', size: 1200, changedAt: '2026-01-02T10:00:00Z' };
   const addFiles = vi
     .fn<Window['gaf']['addFiles']>()
@@ -854,7 +863,10 @@ it.each([
     Promise.resolve({
       test: { input: empty('work/Test/input/A'), output: empty('work/Test/output/A') },
       production: {
-        input: { path: 'work/Production/input/A', files: [sales] },
+        input: {
+          patterns: ['work/Production/input/A'],
+          folders: [{ path: 'work/Production/input/A', files: [sales], hiddenFiles: 7 }],
+        },
         output: empty('work/Production/output/A'),
       },
     }),
@@ -870,18 +882,78 @@ it.each([
   const input = await screen.findByRole('region', { name: 'Input files in Production' });
   expect(input.textContent).toContain('work/Production/input/A');
   expect(input.textContent).toContain('sales.csv2 KB');
+  expect(input.textContent).toContain('7 more');
   expect(screen.getAllByRole('region', { name: /^Input files/ })).toHaveLength(places.length);
   fireEvent.click(within(input).getByRole('button', { name: 'Add files' }));
   expect((await screen.findByRole('alert')).textContent).toBe('The disk is full.');
   fireEvent.click(within(input).getByRole('button', { name: 'Add files' }));
   await vi.waitFor(() => expect(listFiles).toHaveBeenCalledTimes(3));
-  expect(addFiles).toHaveBeenLastCalledWith('Sales Summary', 'production');
+  expect(addFiles).toHaveBeenLastCalledWith(
+    'Sales Summary',
+    'production',
+    'work/Production/input/A',
+  );
   const output = screen.getByRole('region', { name: 'Output files in Production' });
   expect(within(output).queryByRole('button', { name: 'Add files' })).toBeNull();
   fireEvent.click(within(output).getByRole('button', { name: 'Open folder' }));
   await vi.waitFor(() =>
-    expect(openFilesFolder).toHaveBeenCalledWith('Sales Summary', 'production', 'output'),
+    expect(openFilesFolder).toHaveBeenCalledWith(
+      'Sales Summary',
+      'production',
+      'output',
+      'work/Production/output/A',
+    ),
   );
+});
+
+it('asks for the client, and offers nothing where no folder is defined', async () => {
+  const addFiles = vi.fn<Window['gaf']['addFiles']>().mockResolvedValue(true);
+  const folder = (path: string, name: string) => ({
+    path,
+    files: [{ name, size: 1, changedAt: '2026-01-02T10:00:00Z' }],
+    hiddenFiles: 0,
+  });
+  renderApp({
+    ...developer,
+    addFiles,
+    listFiles: () =>
+      Promise.resolve({
+        test: {
+          input: {
+            patterns: ['work/{client_id}/in'],
+            folders: [folder('work/MB/in', 'mb.csv'), folder('work/MD/in', 'md.csv')],
+          },
+          output: { patterns: 'none', folders: [] },
+        },
+        production: {
+          input: { folders: [] },
+          output: { patterns: ['out/{client_id}'], folders: [] },
+        },
+      }),
+  });
+  await press('Sales Summary');
+  fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Files' }));
+  const region = (name: string) => screen.findByRole('region', { name });
+  const input = await region('Input files in Test');
+  const add = within(input).getByRole<HTMLButtonElement>('button', { name: 'Add files' });
+  const select = within(input).getByLabelText('Folder');
+  expect(add.disabled).toBe(true);
+  fireEvent.change(select, { target: { value: 'work/MD/in' } });
+  expect(input.textContent).toContain('md.csv');
+  expect(input.textContent).not.toContain('mb.csv');
+  expect(add.disabled).toBe(false);
+  fireEvent.change(select, { target: { value: 'work/{client_id}/in' } });
+  expect(add.disabled).toBe(true);
+  fireEvent.change(within(input).getByLabelText('Client id'), { target: { value: ' DU ' } });
+  fireEvent.click(add);
+  await vi.waitFor(() =>
+    expect(addFiles).toHaveBeenCalledWith('Sales Summary', 'test', 'work/DU/in'),
+  );
+  expect((await region('Output files in Test')).textContent).toContain('no output files');
+  const undefinedInput = await region('Input files in Production');
+  expect(undefinedInput.textContent).toContain('isn’t defined');
+  expect(within(undefinedInput).queryByRole('button')).toBeNull();
+  expect((await region('Output files in Production')).textContent).toContain('No folders yet');
 });
 
 it('offers no changes in read-only mode', async () => {

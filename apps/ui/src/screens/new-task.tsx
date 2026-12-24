@@ -1,13 +1,14 @@
-import type { NewTask } from '@gaf/console-core/ipc';
+import type { DataPlaces, NewTask } from '@gaf/console-core/ipc';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowLeft, Plus, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { fieldClass, QueryView } from '@/components/common';
+import { firstFolder, FolderPicker } from '@/components/folder-picker';
 import { ClaudeSetup } from '@/components/sessions';
 import { Button } from '@/components/ui/button';
 import { errorText } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { useClaude } from '@/queries';
+import { useClaude, useNewTaskFiles } from '@/queries';
 
 /** "Relatório de Vendas" becomes "relatorio-de-vendas". */
 const toId = (name: string) =>
@@ -19,6 +20,68 @@ const toId = (name: string) =>
     .replace(/^-|-$/g, '');
 
 const fileName = (file: string) => file.split(/[\\/]/).pop();
+
+/** Lets the user add examples of what the task reads, if the workspace says where they belong. */
+function InputFiles({
+  places,
+  files,
+  onChange,
+  folder,
+  onFolderChange,
+}: {
+  places: DataPlaces;
+  files: string[];
+  onChange: (files: string[]) => void;
+  folder: string | undefined;
+  onFolderChange: (folder: string | undefined) => void;
+}) {
+  const choose = useMutation({
+    mutationFn: () => window.gaf.chooseFiles(),
+    onSuccess: (chosen) => onChange([...new Set([...files, ...chosen])]),
+  });
+  const isDefined = Array.isArray(places.patterns);
+  return (
+    <div role="group" aria-label="Input files" className="space-y-1">
+      <p className="font-medium">Input files (optional)</p>
+      <p className="text-muted-foreground">
+        {isDefined
+          ? 'If the task reads files from this computer, add an example. The app copies it to the ' +
+            'task’s input folder in Test, and Claude can read it. Use sample data if the real ' +
+            'data is sensitive.'
+          : 'This workspace doesn’t define a folder for input files. If the task reads files from ' +
+            'this computer, tell Claude where they belong. You can add them later, in the Files ' +
+            'tab of the task.'}
+      </p>
+      {isDefined && (
+        <>
+          <ul>
+            {files.map((file) => (
+              <li key={file} className="flex items-center gap-1">
+                <span className="min-w-0 break-all">{fileName(file)}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Remove ${fileName(file)}`}
+                  onClick={() => onChange(files.filter((other) => other !== file))}
+                >
+                  <X aria-hidden />
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {files.length > 0 && (
+            <FolderPicker places={places} value={folder} onChange={onFolderChange} canCreate />
+          )}
+          <Button type="button" variant="outline" size="sm" onClick={() => choose.mutate()}>
+            <Plus aria-hidden />
+            Add files
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
 
 /** Claude creates the task from what the user already has, such as a message from its owner. */
 export function NewTaskScreen({
@@ -33,11 +96,11 @@ export function NewTaskScreen({
   const [chosenId, setChosenId] = useState<string>();
   const [request, setRequest] = useState('');
   const [files, setFiles] = useState<string[]>([]);
-  const choose = useMutation({
-    mutationFn: () => window.gaf.chooseFiles(),
-    onSuccess: (chosen) => setFiles((current) => [...new Set([...current, ...chosen])]),
-  });
+  const [choice, setChoice] = useState<{ id: string; folder: string | undefined }>();
   const id = chosenId ?? toId(name);
+  const { data: places, isPlaceholderData } = useNewTaskFiles(id);
+  // The folder can contain the ID, so a choice only counts for the ID it was made for.
+  const folder = choice?.id === id ? choice.folder : places && firstFolder(places);
   const create = useMutation({
     mutationFn: (task: NewTask) => window.gaf.createTask(task),
     onSuccess: (sessionId) => {
@@ -46,7 +109,12 @@ export function NewTaskScreen({
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    create.mutate({ id, name, request, files });
+    create.mutate({
+      id,
+      name,
+      request,
+      ...(files.length > 0 && { files, ...(folder && { filesFolder: folder }) }),
+    });
   };
   const field = cn(fieldClass, 'block w-full px-3');
 
@@ -99,40 +167,25 @@ export function NewTaskScreen({
                   className="border-input focus-visible:ring-ring block w-full rounded-md border bg-transparent px-3 py-2 outline-none focus-visible:ring-2"
                 />
               </label>
-              <div role="group" aria-label="Input files" className="space-y-1">
-                <p className="font-medium">Input files (optional)</p>
-                <p className="text-muted-foreground">
-                  If the task reads files from this computer, add an example. The app copies it to
-                  the task’s input folder in Test, and Claude can read it. Use sample data if the
-                  real data is sensitive.
-                </p>
-                <ul>
-                  {files.map((file) => (
-                    <li key={file} className="flex items-center gap-1">
-                      <span className="min-w-0 break-all">{fileName(file)}</span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Remove ${fileName(file)}`}
-                        onClick={() => setFiles(files.filter((other) => other !== file))}
-                      >
-                        <X aria-hidden />
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-                <Button type="button" variant="outline" size="sm" onClick={() => choose.mutate()}>
-                  <Plus aria-hidden />
-                  Add files
-                </Button>
-              </div>
+              {places && (
+                <InputFiles
+                  key={id}
+                  places={places}
+                  files={files}
+                  onChange={setFiles}
+                  folder={folder}
+                  onFolderChange={(next) => setChoice({ id, folder: next })}
+                />
+              )}
               {create.error && (
                 <p role="alert" className="text-destructive whitespace-pre-line">
                   {errorText(create.error)}
                 </p>
               )}
-              <Button type="submit" disabled={create.isPending}>
+              <Button
+                type="submit"
+                disabled={create.isPending || (files.length > 0 && isPlaceholderData)}
+              >
                 {create.isPending ? 'Starting…' : 'Create with Claude'}
               </Button>
             </form>

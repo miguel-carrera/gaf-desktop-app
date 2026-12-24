@@ -16,9 +16,21 @@ export interface DataFolder {
   /** Relative to the automations library. */
   path: string;
   files: DataFile[];
+  /** How many more files the folder has. */
+  hiddenFiles: number;
 }
 
-export type TaskData = Record<Environment, { input: DataFolder; output: DataFolder }>;
+export interface DataPlaces {
+  /**
+   * Folders relative to the library, in which {client_id} and the like stand for a value. "none"
+   * means that there are no such files on this computer. Missing if nobody defined it.
+   */
+  patterns?: string[] | 'none';
+  /** The folders that the patterns describe, with their subfolders. */
+  folders: DataFolder[];
+}
+
+export type TaskData = Record<Environment, { input: DataPlaces; output: DataPlaces }>;
 
 /** What the user enters to create a workspace. */
 export interface NewWorkspace {
