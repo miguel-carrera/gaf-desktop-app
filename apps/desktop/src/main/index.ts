@@ -23,12 +23,18 @@ import { APP_URL, developmentCsp, isSameOrigin } from './security';
 const devServerUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'];
 const rendererUrl = devServerUrl ?? APP_URL;
 
+// An installed app has its icon already. In development, Electron would show its own.
+const developmentIcon = app.isPackaged
+  ? undefined
+  : path.join(import.meta.dirname, '../../build/icon.png');
+
 /** What a new window shows first. */
 type WindowLink = RunLink | { sessionId: string };
 
 function createWindow(link?: WindowLink): void {
   const window = new BrowserWindow({
     title: 'GAF Console',
+    ...(developmentIcon && { icon: developmentIcon }),
     width: 1200,
     height: 800,
     minWidth: 800,
@@ -104,6 +110,7 @@ if (!isFirstInstance) app.quit();
 
 void app.whenReady().then(async () => {
   if (!isFirstInstance) return;
+  if (developmentIcon) app.dock?.setIcon(developmentIcon);
   // Read once at startup: changing the mode takes effect after a restart.
   const userData = app.getPath('userData');
   const config = await loadConfig(path.join(userData, 'config.json'));

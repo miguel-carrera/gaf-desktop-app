@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "lib": ["ES2024", "DOM"], "types": ["node"] },
-  "include": ["src", "e2e", "*.config.ts"]
+  "include": ["src", "e2e", "*.config.ts", "dev-electron.ts"]
 }

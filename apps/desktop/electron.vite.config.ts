@@ -1,7 +1,8 @@
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'electron-vite';
+import { defineConfig, type UserConfig } from 'electron-vite';
+import { namedElectron } from './dev-electron';
 
 const uiRoot = path.resolve(import.meta.dirname, '../ui');
 
@@ -11,7 +12,7 @@ const externalizeDeps = { exclude: ['@gaf/console-core'] };
 // The licenses of the bundled libraries, which must be included with the app.
 const license = { fileName: 'licenses.md' };
 
-export default defineConfig({
+const config: UserConfig = {
   main: {
     build: { externalizeDeps, license },
   },
@@ -35,4 +36,15 @@ export default defineConfig({
       rollupOptions: { input: path.join(uiRoot, 'index.html') },
     },
   },
+};
+
+export default defineConfig(({ command }) => {
+  if (command === 'serve' && process.platform === 'darwin') {
+    try {
+      process.env['ELECTRON_EXEC_PATH'] ??= namedElectron(import.meta.dirname);
+    } catch (error) {
+      console.warn('The menu bar will say "Electron":', error);
+    }
+  }
+  return config;
 });
